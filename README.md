@@ -1,0 +1,155 @@
+# Groundtruth
+
+**Service truth with receipts.** A GenLayer Intelligent Contract that measures
+whether the services your protocol depends on actually behave as their owners
+claim - and, when they do not, decides whether it is the provider's fault or
+work they announced in advance.
+
+The hard part of that question is a *reading* problem: the answer is on the
+provider's status page, written in prose, and a model has to read it. A model
+is not something you want to trust with a blame decision. So the contract does
+not trust it. It constrains the model's answer with the provider's own
+machine-readable status, binds it to a quote the validators check in their own
+copy of the page, and refuses to publish a blame claim it cannot prove.
+
+```
+  the endpoint failed. was that the provider's fault,
+  or work they announced in advance?
+```
+
+## The live deployment
+
+| | |
+| --- | --- |
+| Network | GenLayer Studionet, chain 61999 |
+| Contract | [`0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982`](https://explorer-studio.genlayer.com/address/0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982) |
+| Deploy transaction | [`0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476`](https://explorer-studio.genlayer.com/tx/0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476) |
+| RPC | `https://studio.genlayer.com/api` |
+| Console | see `docs/DEPLOYMENTS.md` |
+
+Every transaction behind the live evidence is listed in
+[`docs/TX_HASHES.md`](docs/TX_HASHES.md), generated from
+[`evidence/live-runs.json`](evidence/live-runs.json).
+
+## What it does
+
+1. **You register a dependency and the SLA it is held to.** The endpoint, the
+   status code a healthy answer has, the content it has to contain, the
+   uptime target, how many failures it takes to breach, and the rate limit.
+   The policy is stored exactly as given. Changing it means registering a new
+   service, and both histories stay in the ledger.
+
+2. **Anyone can ask for a check.** The validators fetch the endpoint from
+   their own nodes and compare the answer with the policy. They do not trust
+   a number that was handed to them, and the derivation has to be agreed
+   before it counts. If the validators do not agree, **nothing is written**.
+
+3. **A failure gets attributed.** The contract fetches the provider's
+   incident feed and asks the model what it says. Then it checks the answer:
+   the provider's own machine-readable status decides the direction of the
+   verdict, and a quote the validators can find in their own copy of the page
+   binds it to the evidence. If neither holds, the failure is recorded
+   **without blame**.
+
+4. **The SLA state moves.** One provider fault is a warning. The breach comes
+   at the policy's confirmation threshold. Planned work is billable but is not
+   a fault. An unreachable endpoint lowers coverage and never counts against
+   uptime.
+
+5. **Another contract can read the result.** `get_health`,
+   `get_measured_uptime_bps`, `get_coverage_bps`, `get_credit_bps` and
+   `get_credit_amount_wei` are protocol-native getters, so a protocol can
+   branch on a dependency's state without parsing anything.
+
+No funds are held. The credit entitlement is a published number, and nothing
+is escrowed, moved or paid out by this contract.
+
+## Try it without a wallet
+
+The console reads the contract over the public RPC. A wallet is only needed to
+register something or to run a check.
+
+1. Open the console. The service register lists every registered dependency
+   with its state, its uptime, its coverage and its evidence.
+2. Select a service. You get the policy it is measured against, the decision
+   pipeline that produced its latest verdict, and the ledger.
+3. Open **"Re-derive these numbers"**. The console recomputes every published
+   figure from the raw ledger, in your browser, and tells you whether the
+   contract's numbers match. It is a second implementation of the accounting,
+   written from the contract's rules rather than from its output, so the
+   arithmetic can be checked instead of trusted.
+
+## Run it yourself
+
+```bash
+npm install                 # the SDK and the console's dependencies
+npm run verify              # lint, 53 contract tests, 16 console tests, build
+npm run check:live          # re-derive every published number from the public RPC
+```
+
+The contract tests run the real contract code in direct mode: the
+non-deterministic boundaries (the web fetch and the model) are mocked, the
+contract logic is not.
+
+```bash
+pip install genlayer-test
+python3 -m pytest tests/test_groundtruth.py -q
+```
+
+To deploy and run the real flows against a public network:
+
+```bash
+cp .env.example .env        # put a throwaway key in GROUNDTRUTH_DEPLOYER_PRIVATE_KEY
+npm run deploy -- --network studionet
+npm run demo -- --network studionet
+```
+
+The demo is not mocked. The validators fetch the real public endpoints below
+and the model really adjudicates the failures, and it writes
+`evidence/live-runs.json`.
+
+## The repository
+
+| Path | What it is |
+| --- | --- |
+| `contracts/groundtruth.py` | The Intelligent Contract. |
+| `tests/test_groundtruth.py` | 53 direct-mode tests of the contract. |
+| `web/` | The console: React, Vite, TypeScript, no UI libraries. |
+| `scripts/` | Deploy, demo, lint, check-live, the transaction table generator. |
+| `evidence/live-runs.json` | The recorded live run: transactions, ledger, services. |
+| `docs/JUDGES.md` | Five things to look at, and what each one shows. |
+| `docs/ARCHITECTURE.md` | How the contract works, in detail. |
+| `docs/TX_HASHES.md` | Every transaction, generated from the evidence. |
+| `docs/COST.md` | What a measurement costs and how long it takes. |
+| `research.md` | What GenLayer actually gives you, checked against the docs and the network. |
+| `benchmark.md` | What is already on the Portal, and where this fits. |
+| `decision.md` | The seven candidates that were scored, and why this one won. |
+| `PRD.md` | The locked specification. |
+
+## Inspiration
+
+The product patterns - set-once rules, a warning before a breach, hard
+invariants enforced in the contract, a watch mode, labelled previews,
+re-verification over public RPC, a short path to a judgement, transaction
+evidence tables, and measured cost and latency - were learned from
+[`Alpha-Hackathon-Grinding-Society/steward`](https://github.com/Alpha-Hackathon-Grinding-Society/steward),
+read as a reference before anything was built here.
+
+Groundtruth is an independent implementation in a different domain: a
+guardian for a set of onchain rules became a measurer for the behaviour of
+live dependencies. No code, naming, interface or branding was taken from it.
+The console's visual direction was worked out separately, against three
+unrelated references whose principles were used and whose details were not
+(`mrnetwork0001/Truvian`, `Enoch208/Clasp`, `mrnetwork0001/Inktoll`); the
+brief is kept in the project notes.
+
+## What it does not claim
+
+- It is not an uptime monitor and it does not ping on a schedule.
+- It is not a status aggregator and it has no database of providers.
+- It does not hold money.
+- One measurement is one measurement of one endpoint at one moment.
+- The model decides the verdict only where the provider publishes no
+  machine-readable status.
+- No provider had an active maintenance window during the live run, so the
+  `PLANNED` path is covered by the test suite and not by the live evidence.

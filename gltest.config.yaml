@@ -1,0 +1,14 @@
+# GenLayer testing suite configuration.
+#
+# Network definitions are left at their built-in defaults (localnet, studionet,
+# studio_devnet, testnet_bradbury, testnet_clarke). The contract tests in
+# tests/ run in *direct mode*: they execute the real contract code locally with
+# the non-deterministic boundaries (web fetch, LLM) mocked, so they need no node.
+#
+# `scripts/live-tests.mjs` and `gltest` can still target the public networks:
+#   pytest --gltest-network=studionet
+paths:
+  contracts: contracts
+  artifacts: artifacts
+
+environment: .env

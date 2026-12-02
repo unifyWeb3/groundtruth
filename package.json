@@ -1,0 +1,22 @@
+{
+  "name": "groundtruth",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Groundtruth - verifiable service truth for the dependencies your protocol runs on (GenLayer Intelligent Contract + console)",
+  "type": "module",
+  "scripts": {
+    "deploy": "node scripts/deploy.mjs",
+    "demo": "node scripts/live-demo.mjs",
+    "check:live": "node scripts/check-live.mjs",
+    "lint": "node scripts/lint.mjs && npm --prefix web run typecheck",
+    "test": "python3 -m pytest tests/test_groundtruth.py -q && npm --prefix web run test",
+    "build": "node scripts/build-web.mjs",
+    "verify": "npm run lint && npm run test && npm run build"
+  },
+  "dependencies": {
+    "genlayer-js": "2.2.0"
+  },
+  "devDependencies": {
+    "viem": "2.58.8"
+  }
+}

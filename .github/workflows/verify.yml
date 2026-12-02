@@ -1,0 +1,57 @@
+name: verify
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: contract, console and live runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the contract test runner
+        run: pip install genlayer-test
+
+      - name: Install the SDK
+        run: npm ci
+
+      - name: Install the console dependencies
+        run: npm ci --prefix web
+
+      - name: Lint the contract against the Studio linter
+        run: npm run lint
+
+      - name: Run the contract tests
+        run: python3 -m pytest tests/test_groundtruth.py -q
+
+      - name: Run the console tests
+        run: npm --prefix web run test
+
+      - name: Build the console
+        run: npm run build
+
+      - name: Compile the contract against the live GenVM runner
+        run: python3 scripts/lib/check_runner.py contracts/groundtruth.py
+
+      - name: Check the deployed contract over the public RPC
+        run: npm run check:live

@@ -1,0 +1,36 @@
+# Secrets and local environment. Never commit real values.
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+npm-debug.log*
+.npm/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# GenLayer / build artefacts
+artifacts/
+.gltest/
+*.gltest.json
+
+# Console build output
+web/dist/
+dist/
+*.tsbuildinfo
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local scratch
+/tmp/
+*.log

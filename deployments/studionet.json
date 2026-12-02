@@ -1,0 +1,16 @@
+{
+  "network": "studionet",
+  "networkLabel": "GenLayer Studionet (stable Studio)",
+  "chainId": 61999,
+  "rpc": "https://studio.genlayer.com/api",
+  "explorer": "https://explorer-studio.genlayer.com",
+  "contract": "contracts/groundtruth.py",
+  "constructorArgs": [
+    1000
+  ],
+  "address": "0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982",
+  "deployTx": "0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476",
+  "deployer": "0x81826E58Df90D1da81a7E07437208563509b71af",
+  "deployedAt": "2026-12-02T03:27:34.345Z",
+  "note": "Groundtruth v1.0 final"
+}
