@@ -25,7 +25,7 @@ copy of the page, and refuses to publish a blame claim it cannot prove.
 | Contract | [`0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982`](https://explorer-studio.genlayer.com/address/0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982) |
 | Deploy transaction | [`0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476`](https://explorer-studio.genlayer.com/tx/0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476) |
 | RPC | `https://studio.genlayer.com/api` |
-| Console | see `docs/DEPLOYMENTS.md` |
+| Console | **[https://groundtruth-oxunify.vercel.app](https://groundtruth-oxunify.vercel.app)** - reads without a wallet |
 
 Every transaction behind the live evidence is listed in
 [`docs/TX_HASHES.md`](docs/TX_HASHES.md), generated from
@@ -96,6 +96,15 @@ pip install genlayer-test
 python3 -m pytest tests/test_groundtruth.py -q
 ```
 
+To check the deployed console itself, in a browser, against the live
+contract:
+
+```bash
+pip install playwright
+python3 scripts/check_live_site.py             # the console works
+python3 scripts/check_live_site.py --derive    # and its re-derivation matches
+```
+
 To deploy and run the real flows against a public network:
 
 ```bash
@@ -116,11 +125,14 @@ and the model really adjudicates the failures, and it writes
 | `tests/test_groundtruth.py` | 53 direct-mode tests of the contract. |
 | `web/` | The console: React, Vite, TypeScript, no UI libraries. |
 | `scripts/` | Deploy, demo, lint, check-live, the transaction table generator. |
+| `scripts/check_live_site.py` | Opens the deployed console in a real browser and checks it against the live contract. |
+| `scripts/check_submission.py` | Measures the Portal submission text against the Portal's own limits. |
 | `evidence/live-runs.json` | The recorded live run: transactions, ledger, services. |
 | `docs/JUDGES.md` | Five things to look at, and what each one shows. |
 | `docs/ARCHITECTURE.md` | How the contract works, in detail. |
 | `docs/TX_HASHES.md` | Every transaction, generated from the evidence. |
 | `docs/COST.md` | What a measurement costs and how long it takes. |
+| `docs/PORTAL_SUBMISSION.md` | The text to paste into the GenLayer Portal, with every field measured. |
 | `research.md` | What GenLayer actually gives you, checked against the docs and the network. |
 | `benchmark.md` | What is already on the Portal, and where this fits. |
 | `decision.md` | The seven candidates that were scored, and why this one won. |

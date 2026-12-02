@@ -63,13 +63,25 @@ simulated GEN: no real funds, no faucet account, no user approval.
 | | |
 | --- | --- |
 | Host | Vercel (static build, no server) |
-| URL | see the repository README and `docs/DEPLOYMENTS.md` in the published repository |
+| Production URL | <https://groundtruth-oxunify.vercel.app> |
+| Project | `groundtruth` in the `oxunify` team, linked to `unifyWeb3/groundtruth` on GitHub |
+| Built from | commit `1b1f950c9367765360e1742766df56f52d3b9d19` on `master` |
+| Deployment | `dpl_76SkhqEovHoK7Tm5vQhZAGJtZHGT`, state `READY` |
 
 The console is a static single-page app. It reads the contract over the
 public RPC from the browser, so there is no backend to deploy, no API key in
 the bundle and no server to keep running.
 
-The contract address can be overridden at runtime from the query string
+The build reads the contract address out of `deployments/studionet.json`,
+which is committed to the repository. So the console a deployment serves is
+pointed at the contract that same commit records: there is no environment
+variable to forget and no secret to set. `scripts/build-web.mjs` does it, and
+`npm run build` runs it.
+
+The build was checked against the deployed one: the JavaScript and CSS the
+deployment serves have the same SHA-256 as the ones built and tested locally.
+
+The contract address can also be overridden at runtime from the query string
 (`?contract=0x…`) or from local storage, so the same deployed build can be
 pointed at any Groundtruth contract.
 
@@ -83,3 +95,16 @@ This reads the contract over the public RPC without a wallet and re-derives
 every published number from the raw ledger. If the contract's figures and the
 re-derived figures disagree, it exits non-zero and says which service
 disagrees. It is the same check the console offers a reader, in a script.
+
+```bash
+python3 scripts/check_live_site.py            # the deployed console in a browser
+python3 scripts/check_live_site.py --derive   # and its browser-side re-derivation
+```
+
+The browser check opens the deployed URL in Chromium, waits for the service
+register to load from the live RPC, opens a service, and reads what the page
+shows. It fails on any console error or uncaught page error, because a page
+that renders while logging a failure is not a working page. The `--derive`
+run opens the "Re-derive these numbers" tab and reads the comparison the
+console draws between the contract's published figures and its own second
+implementation of the accounting.

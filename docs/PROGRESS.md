@@ -81,7 +81,29 @@ The live run covers every path the contract has:
 
 **Done.** `README.md`, `docs/ARCHITECTURE.md`, `docs/JUDGES.md`,
 `docs/TX_HASHES.md`, `docs/DEPLOYMENTS.md`, `docs/COST.md`, `research.md`,
-`benchmark.md`, `decision.md`, `PRD.md`, and the Portal submission text.
+`benchmark.md`, `decision.md`, `PRD.md`, and the Portal submission text in
+`docs/PORTAL_SUBMISSION.md`.
+
+The Portal's field limits were read out of its own form bundle and its live
+configuration, not guessed, and `scripts/check_submission.py` measures the
+submission text against them and checks the evidence URLs against the
+Portal's patterns. It exits 0.
+
+## Stage F - the publication
+
+**Done.** The repository is public at
+<https://github.com/unifyWeb3/groundtruth>, the console is deployed to
+Vercel and reads the live contract over the public RPC without a wallet.
+
+What was checked, and how:
+
+| Check | Command | Result |
+| --- | --- | --- |
+| The published numbers match an independent re-derivation | `node scripts/check-live.mjs` | exits 0 |
+| The deployed console works in a browser | `python3 scripts/check_live_site.py` | no console errors, no page errors |
+| The console's own re-derivation agrees with the contract | `python3 scripts/check_live_site.py --derive` | every quantity matches |
+| The deployment serves the tested bytes | SHA-256 of the live JS and CSS against the local build | identical |
+| The submission fits | `python3 scripts/check_submission.py` | exits 0 |
 
 ## What is deliberately not there
 

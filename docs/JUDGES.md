@@ -14,10 +14,42 @@ It is deployed and live:
 - Deploy transaction: `0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476`
 - Network: GenLayer Studionet, chain 61999
 - Explorer: <https://explorer-studio.genlayer.com/address/0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982>
+- Studio: <https://studio.genlayer.com/?import-contract=0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982>
+- Console: <https://groundtruth-oxunify.vercel.app>
 
 Every number in the console came out of that address over the public RPC.
 `scripts/check-live.mjs` re-derives all of it without a wallet, and exits
-non-zero if anything disagrees.
+non-zero if anything disagrees. `scripts/check_live_site.py` opens the
+deployed console in a real browser and checks that it loads the live
+contract and that its browser-side re-derivation matches the contract's
+published figures.
+
+## 1a. What makes this different from the other SLA projects
+
+There are already several projects on the Portal that put SLA credit on
+GenLayer - SLA Uptime Credit Console, SLA Court, UptimeProof, SLAWatch. It
+would be easy to pretend Groundtruth is the first. It is not, and the
+difference is concrete:
+
+| | Groundtruth | The others |
+| --- | --- | --- |
+| What is measured | The endpoint's **own behaviour** at a moment: status code against a declared `expected_status`, plus a content assertion. | Usually what the provider's status report *declares* over a billing interval. |
+| A promised 404 | `UP` - the policy says what a healthy answer looks like. | Not expressible; any non-2xx reads as an outage. |
+| Who decides the verdict | The provider's **machine-readable status** decides the direction; the model supplies wording; a quote binds it to the evidence and the validators find that quote in their own copy. | The model judges the page, or judges the SLA clause text, and disagreement fails the round. |
+| When the evidence is missing | The failure is recorded **without blame**. It counts against **coverage**, and the credit is withheld because coverage is short. **The measurement survives.** | Fail closed to a review state with 0 credit - the measurement is lost too. |
+| Money | None. No escrow, no pool, no bond, no appeal window, no provider onboarding. | Escrow, pools and challenge windows. |
+| The numbers | Re-derived in the reader's browser; the console says whether they match the contract's. | Displayed. |
+| Cost to the dependency | A rate limit **proven live**: three concurrent transactions from three accounts, exactly one accepted and two refused. | Not stated. |
+
+The live run demonstrates the row that matters most. Check #9 pairs a
+failing endpoint with a feed that says nothing citable. The failure is
+recorded, the verdict is `UNVERIFIABLE`, the coverage figure falls to 0, the
+credit is 0 and the service state is `WARNING` - and **the ledger still has
+the measurement**. Nobody is blamed for a failure that could not be proven,
+and the failure is not laundered into a success either.
+
+`benchmark.md` §4a has the full comparison, including the corrections an
+earlier version of that document needed.
 
 ## 2. The hard part is a reading problem, and the reading is constrained
 

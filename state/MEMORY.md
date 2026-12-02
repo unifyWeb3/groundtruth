@@ -22,6 +22,9 @@ planned.
 | Contract | `0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982` |
 | Deploy transaction | `0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476` |
 | Fallback network | Studio Next, chain 61997 |
+| Console | <https://groundtruth-oxunify.vercel.app> (Vercel, static, no server) |
+| Repository | <https://github.com/unifyWeb3/groundtruth> (public, branch `master`) |
+| Live evidence | 21 transactions, 11 ledger records, 8 services |
 
 ## What is verified
 
@@ -31,9 +34,13 @@ planned.
 | Console tests | `npm --prefix web run test` | 16 passed |
 | Contract lint | `node scripts/lint.mjs` | 0 errors |
 | Console typecheck | `npm --prefix web run typecheck` | clean |
-| Console build | `npm --prefix web run build` | succeeds |
+| Console build | `npm run build` (reads `deployments/studionet.json`) | succeeds |
 | Live runner compile | `python3 scripts/lib/check_runner.py contracts/groundtruth.py` | SCHEMA OK |
 | Live re-derivation | `node scripts/check-live.mjs` | exits 0 |
+| Deployed console | `python3 scripts/check_live_site.py --derive` | no console errors, re-derivation matches |
+| Submission limits | `python3 scripts/check_submission.py` | exits 0, every field within its limit |
+
+The full suite is `npm run verify` (lint, tests, build).
 
 ## Decisions that are settled
 
@@ -85,10 +92,12 @@ planned.
 
 ## What is left to do
 
-1. Generate `docs/TX_HASHES.md` from the final evidence.
-2. Commit and push, create the public repository, tag `v1.0`.
-3. Deploy the console and check it against the live contract.
-4. Write the Portal submission text within the discovered character limits.
+1. Redeploy the console to Vercel from the final commit and re-verify it.
+2. Tag `v1.0` on the final commit and push the tag.
+3. The Portal form still needs the launch post: paste the published X post
+   URL into `demo_video_url` and into the links in
+   `docs/PORTAL_SUBMISSION.md`. Everything else in that file is filled in and
+   measured against the Portal's own limits.
 
 ## Known limitations
 
@@ -96,3 +105,6 @@ planned.
   `PLANNED` path is covered by tests and not by live evidence.
 - A check takes 45-90 seconds. It is not a fast call.
 - The measurement is only as good as the endpoint that was checked.
+- The SLA-credit lane is occupied (SLA Uptime Credit Console, SLA Court,
+  UptimeProof, SLAWatch). `benchmark.md` §4a says so honestly and lists
+  where Groundtruth differs.

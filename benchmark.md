@@ -101,6 +101,51 @@ makes Groundtruth a genuine GenLayer project rather than a chain with an API
 in front of it: the trust problem is a *reading* problem, and the solution
 uses the parts of GenLayer that exist for reading problems.
 
+## 4a. A correction: the SLA-credit lane is occupied
+
+An earlier version of this document said the SLA lane was open. It was not,
+and a second pass over the live Explorer API found five projects that say
+otherwise. They are listed here because the honest position is more useful
+than a flattering one: Groundtruth has to be distinguishable from these, not
+merely different from the projects a first pass happens to surface.
+
+| Project | What it does | Where Groundtruth differs |
+| --- | --- | --- |
+| **SLA Uptime Credit Console** | Registers a vendor status page, an uptime target and a billing interval; validators agree on the period the report covers and its downtime; deterministic code maps the shortfall to a frozen 10/25/50% monthly-fee credit. Mismatched coverage, unreadable pages and contradictory reports route to **human review**. | Groundtruth is **point-in-time, per check**, not interval-based, and it has **no human-review path**. It measures what the endpoint actually did (status code and content, against a declared `expected_status`), not only what the status report declares. Ambiguity does not become a review queue; it becomes a recorded failure **without blame**. |
+| **SLA Court** | Turns an SLA into a **funded credit pool**. A customer files a claim for an incident window; validators reduce the status page to a canonical record (verdict, overlap, minutes, severity); a challenge window and one appeal; then the pool pays out. | SLA Court is escrow and dispute adjudication. Groundtruth **holds no funds, pools nothing, has no appeal window and no provider onboarding**. It is a published measurement and an entitlement number. |
+| **UptimeProof** | Locks the fee in a **per-plan escrow**; the provider accepts and posts a bond; settlement pays 0/25/50/100% back. | Same difference: escrow and a two-party acceptance flow. Groundtruth is permissionless and one-sided. |
+| **SLAWatch** | Two stages: strict consensus on a Statuspage v2 JSON feed and its SHA-256 digest, then `prompt_non_comparative` judging of **plain-English SLA clause text** to `BREACH_CONFIRMED` / `NO_BREACH` / `REVIEW_NEEDED`. Unreachable APIs fail closed to `REVIEW_NEEDED` with 0 bps. | This is the closest technically, and the difference is exactly the one the live run forced. SLAWatch **fails closed**: an unreadable feed or an ambiguous page means no measurement. Groundtruth **fails open on blame but closed on credit**: the failure is recorded without blame, it counts against **coverage**, and the credit is withheld because coverage is short. The measurement survives; the money does not move. SLAWatch judges the *clause*; Groundtruth judges the *provider's own structured status* and binds the verdict to a quote the validators find in their own copy. |
+| **Uptime** (genlayer-foundation) | No public description on the Explorer. | — |
+
+What this changes: Groundtruth is **not** the first project to put SLA credit
+on GenLayer. What it is, and what the live evidence shows, is the project
+that keeps the **measurement** when the **blame** cannot be proved, and that
+publishes a **coverage figure** next to the uptime figure so a reader can
+tell "the provider was down" apart from "we could not find out".
+
+The differentiation that survives is a set of concrete mechanics rather than a
+promise:
+
+1. **It measures the endpoint, not only the report.** `expected_status` means
+   a promised 404 is `UP`, and a content assertion means a 200 with the wrong
+   body is `DOWN`. The competitors measure what the provider says about its
+   downtime over a period.
+2. **The attribution is bound to a quote.** The leader has to cite a piece of
+   the feed; the validators look for it in their own copy; a quote that is not
+   there is not published.
+3. **The provider's machine-readable status decides the direction.** The model
+   supplies wording, not the verdict. A model that disagrees with the
+   provider's own status gets neither side's claim published.
+4. **Coverage is published.** It is the number that says how conclusive the
+   measurements were, and it is what keeps the credit from being paid on a
+   thin record.
+5. **No money moves.** No escrow, no pool, no bond, no appeal window.
+6. **The numbers are re-derived in the reader's browser** and the console says
+   whether they match the contract's.
+7. **The rate limit is proven live** - three concurrent transactions from
+   three accounts, exactly one accepted and two refused - because a check
+   costs the dependency a request from every validator.
+
 ## 5. What Groundtruth is not competing with
 
 - It is not an uptime monitor. It does not ping on a schedule and page anyone.
@@ -124,3 +169,22 @@ The rejected candidates were not discarded; they were folded in. "Incident
 Court" became the attribution protocol. "Dependency Drift Radar" became the
 coverage-aware history. "Contract Guard" became the warning-before-breach
 state machine. "Evidence Time Machine" became the append-only ledger.
+
+## 7. A second correction, after the build
+
+The product did not change; three of its mechanisms did, each because the live
+network showed the first design was wrong in a way the tests could not show.
+They are recorded in `decision.md` §5a and in `PRD.md` §3:
+
+1. `expected_status` became a policy field, because "not 2xx" would have
+   called every honest API that answers 404 broken.
+2. The attribution became two layers, because the live model read the status
+   page differently from the provider's own machine-readable status and the
+   validators disagreed - the transaction ended undetermined and nothing was
+   recorded.
+3. An unverifiable attribution stopped discarding the measurement, because a
+   verified HTTP 503 was lost when no blame could be proven.
+
+The second and third are also the two points where Groundtruth differs from
+the SLA-credit projects in §4a. The design was changed by evidence, and the
+difference is the evidence.
