@@ -89,7 +89,14 @@ export async function fetchService(id: number): Promise<Service> {
   return readJson<Service>("get_service", [id]);
 }
 
-export async function fetchChecks(serviceId: number, limit = 200): Promise<Check[]> {
+/**
+ * The ledger of one service, newest first.
+ *
+ * The limit has to cover the service's whole history: the console re-derives
+ * the published figures from these records, and a truncated history would make
+ * the derivation disagree with the contract for the wrong reason.
+ */
+export async function fetchChecks(serviceId: number, limit = 1000): Promise<Check[]> {
   return readJson<Check[]>("get_checks", [serviceId, limit]);
 }
 

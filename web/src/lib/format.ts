@@ -6,7 +6,26 @@ export function bpsToPercent(bps: number): string {
   return `${(bps / 100).toFixed(2)}%`;
 }
 
-export function weiToGen(wei: number): string {
+export function weiToGen(wei: number | string): string {
+  if (typeof wei === "string") {
+    // Exact decimal string: a wei amount above 2^53 does not fit a number.
+    let value: bigint;
+    try {
+      value = BigInt(wei);
+    } catch {
+      return "-";
+    }
+    if (value < 0n) return "-";
+    const whole = value / 1_000_000_000_000_000_000n;
+    const fraction = value % 1_000_000_000_000_000_000n;
+    if (whole === 0n && fraction === 0n) return "0 GEN";
+    const text = `${whole}.${fraction.toString().padStart(18, "0")}`.replace(/0+$/, "");
+    const number = Number(text);
+    if (!Number.isFinite(number)) return `${whole} GEN`;
+    if (number === 0) return "0 GEN";
+    if (number < 0.000001) return `${number.toExponential(2)} GEN`;
+    return `${number.toLocaleString(undefined, { maximumFractionDigits: 6 })} GEN`;
+  }
   if (!Number.isFinite(wei)) return "-";
   const gen = wei / 1e18;
   if (gen === 0) return "0 GEN";

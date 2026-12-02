@@ -33,12 +33,39 @@ export function ensureWebDependencies() {
     return true;
   }
   console.log("installing the console dependencies");
-  const install = spawnSync("npm", ["ci"], { cwd: webRoot, stdio: "inherit" });
+  const install = spawnSync("npm", ["ci"], {
+    cwd: webRoot,
+    stdio: "inherit",
+    env: childEnvironment(),
+  });
   if (install.status !== 0) {
     console.error("could not install the console dependencies");
     return false;
   }
   return true;
+}
+
+/**
+ * The environment for a nested npm process.
+ *
+ * `npm run` exports its whole resolved configuration to the script it runs,
+ * so a nested npm inherits `npm_config_allow_scripts` from whatever `.npmrc`
+ * the machine has. npm 11 treats that environment variable as the
+ * `--allow-scripts` command-line option, and refuses to accept that option
+ * for a project-scoped install:
+ *
+ *     npm error code EALLOWSCRIPTS
+ *     npm error --allow-scripts is not allowed in project-scoped installs.
+ *
+ * The nested install does not need the option - it inherits the same
+ * `.npmrc` files from disk - so the variable is dropped here.
+ */
+function childEnvironment() {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (/^npm_config_allow[-_]?scripts$/i.test(key)) delete env[key];
+  }
+  return env;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

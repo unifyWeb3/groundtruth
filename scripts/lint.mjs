@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { NETWORKS, makeClient } from "./lib/client.mjs";
+import { NETWORKS, makeClient, retry } from "./lib/client.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..");
@@ -23,7 +23,13 @@ if (!NETWORKS[args.network]) throw new Error(`unknown network ${args.network}`);
 const code = readFileSync(resolve(repoRoot, args.contract), "utf8");
 const { client } = await makeClient(args.network);
 
-const result = await client.request({ method: "sim_lintContract", params: [code] });
+// The Studio linter is an RPC call over the public network, and that network
+// drops connections from time to time. A dropped request is a transport
+// failure, not a lint failure, so it is retried rather than reported.
+const result = await retry(
+  () => client.request({ method: "sim_lintContract", params: [code] }),
+  { label: "sim_lintContract" },
+);
 const results = result?.results || [];
 const summary = result?.summary || {};
 console.log(`lint summary: ${JSON.stringify(summary)}`);

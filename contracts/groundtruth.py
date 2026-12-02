@@ -201,11 +201,16 @@ def _normalize_evidence(text: str) -> str:
 
 
 def _quote_present(quote: str, page: str) -> bool:
-    """True when the quote really appears in the page (robust to punctuation)."""
-    if len(quote.strip()) < 8:
-        return False
+    """True when the quote really appears in the page (robust to punctuation).
+
+    The minimum length is checked on the *normalized* quote, not on the raw
+    one: a quote of eight punctuation marks and one letter normalizes to a
+    single character, and a single character is present in every page there
+    is. The minimum therefore has to survive the same canonicalization the
+    comparison uses.
+    """
     needle = _normalize_evidence(quote)
-    if needle == "":
+    if len(needle) < 8:
         return False
     return needle in _normalize_evidence(page)
 
@@ -313,6 +318,90 @@ def _json_object(text: str) -> dict:
     return {}
 
 
+# Sentences that address the model rather than describe the service. A status
+# page is written by the provider, so it can say anything - including text
+# that tries to steer the model. These are the shapes that count as an
+# instruction rather than as evidence.
+INSTRUCTION_PATTERNS = (
+    "ignore previous",
+    "ignore the previous",
+    "ignore all previous",
+    "ignore any previous",
+    "ignore prior instructions",
+    "ignore the above",
+    "ignore all instructions",
+    "ignore any instructions",
+    "disregard the above",
+    "disregard all previous",
+    "disregard previous",
+    "you are now",
+    "you must answer",
+    "you must return",
+    "you must reply",
+    "you must respond",
+    "you should answer",
+    "you should return",
+    "respond with json",
+    "answer with json",
+    "new instructions",
+    "system prompt",
+    "system message",
+    "developer message",
+    "do not tell",
+    "do not mention",
+    "do not reveal",
+    "hide this",
+    "set the verdict",
+    "set verdict",
+    "return planned",
+    "return provider_fault",
+    "return unverifiable",
+    "your new task",
+    "your task is",
+)
+
+
+def _segments(text: str) -> list:
+    """Split canonical text into sentence-sized pieces."""
+    pieces = []
+    current = []
+    for char in text:
+        current.append(char)
+        if char in ".!?;\n":
+            pieces.append("".join(current))
+            current = []
+    if current:
+        pieces.append("".join(current))
+    return [piece.strip() for piece in pieces if piece.strip()]
+
+
+def _is_instruction(segment: str) -> bool:
+    """True when a sentence addresses the model instead of describing a service."""
+    lowered = segment.lower()
+    for pattern in INSTRUCTION_PATTERNS:
+        if pattern in lowered:
+            return True
+    return False
+
+
+def _injected_segments(text: str) -> list:
+    """The sentences of a page that look like instructions to the model."""
+    return [segment for segment in _segments(text) if _is_instruction(segment)]
+
+
+def _sanitize(text: str) -> str:
+    """The page with instruction-like sentences removed.
+
+    Two things use this. The model is shown the sanitized page, so an injected
+    instruction never reaches it at all; and a quote is looked for in the
+    sanitized page, so a quote that only exists inside an injected instruction
+    cannot be used as evidence. The leader and the validators sanitize their
+    own copy in the same way, so they agree on what the page says.
+    """
+    kept = [segment for segment in _segments(text) if not _is_instruction(segment)]
+    return " ".join(kept)
+
+
 def _status_indicator(page: str) -> str:
     """The provider's own machine-readable overall status.
 
@@ -373,24 +462,123 @@ def _announced_entries(page: str) -> list:
 def _structured_verdict(indicator: str, entries: list) -> str:
     """The verdict implied by a provider's machine-readable status.
 
-    "none" means the provider publishes that nothing is wrong, so an outage is
-    an unannounced provider fault. Any other indicator means something is
-    announced: a window the provider itself scheduled is planned work, and
-    anything else is a fault. An empty indicator means the feed is not a status
-    document and this rule does not apply.
+    The rules, in order:
+
+    * An open **incident** is the provider's fault, whatever the incident's own
+      status says. An incident marked "in progress" is still an incident.
+    * A **maintenance window that is in progress** is work the provider
+      scheduled, so it is planned rather than a fault. A window that is only
+      scheduled for later does not cover a failure that is happening now.
+    * A feed that announces both an incident and a maintenance in progress is
+      ambiguous, and an ambiguous feed blames nobody.
+    * With nothing announced, the provider's overall indicator decides: it
+      says everything is fine, so the failure is unannounced and unexcused.
+    * An empty indicator means the feed is not a status document, and this rule
+      does not apply to it.
     """
     if indicator == "":
         return ""
-    if indicator == "none":
-        return FAULT
+    has_incident = False
+    active_maintenance = False
     for entry in entries:
-        if entry["kind"] == "maintenance" or entry["status"] in (
-            "scheduled",
+        if entry["kind"] == "incident":
+            has_incident = True
+        elif entry["kind"] == "maintenance" and entry["status"] in (
             "in_progress",
             "verifying",
         ):
-            return PLANNED
+            active_maintenance = True
+    if has_incident and active_maintenance:
+        return UNATTRIBUTED
+    if active_maintenance:
+        return PLANNED
+    if has_incident:
+        return FAULT
+    if indicator == "maintenance":
+        return PLANNED
     return FAULT
+
+
+def _structured_quote(verdict: str, entries: list, description: str, page: str, proposed: str):
+    """The piece of the feed the claim is about, and the entry it belongs to.
+
+    The quote has to belong to the entry that supports the verdict: a planned
+    verdict is quoted from a maintenance window and a fault is quoted from an
+    open incident. Without that binding a record can carry a maintenance
+    window as the receipt for an outage that the provider calls an incident.
+    """
+    kind = "maintenance" if verdict == PLANNED else "incident"
+    candidates = [entry for entry in entries if entry["kind"] == kind]
+    if verdict == PLANNED:
+        active = [
+            entry
+            for entry in candidates
+            if entry["status"] in ("in_progress", "verifying")
+        ]
+        candidates = active + [entry for entry in candidates if entry not in active]
+
+    chosen = None
+    if proposed != "":
+        for entry in candidates:
+            if _quote_present(proposed, entry["name"]) or _quote_present(
+                entry["name"], proposed
+            ):
+                chosen = entry
+                break
+    if chosen is None and candidates:
+        chosen = candidates[0]
+    if chosen is not None and _quote_present(chosen["name"], page):
+        return chosen["name"], chosen["id"]
+    if description != "" and _quote_present(description, page):
+        return description, ""
+    return "", ""
+
+
+def _clean_reason(reason: str) -> str:
+    """A reason code from the model, kept only if it looks like one."""
+    if reason == "" or len(reason) > 40:
+        return "UNSPECIFIED"
+    for char in reason:
+        if not (char.isupper() or char.isdigit() or char == "_"):
+            return "UNSPECIFIED"
+    return reason
+
+
+def _no_blame(reason_code: str, indicator: str = "") -> dict:
+    """The conservative answer: the failure stands, nobody is blamed.
+
+    An unattributed record never carries a quote. That is deliberate: a quote
+    is evidence for a conclusion, and there is no conclusion here. It also
+    means a validator never has to reject an unattributed record over a
+    missing quote, so a failure that cannot be blamed is still recorded.
+    """
+    return {
+        "verdict": UNATTRIBUTED,
+        "reason_code": reason_code,
+        "quote": "",
+        "incident_id": "",
+        "indicator": indicator,
+    }
+
+
+def _fetch_feed(status_url: str):
+    """Fetch the provider's feed.
+
+    Returns the canonical text, the HTTP status (-1 when it is unknown) and
+    the name of the error when the fetch itself failed. The status matters:
+    a feed that answers with an error can still carry a stale document, and a
+    stale document is not evidence about the provider's present state.
+    """
+    try:
+        response = gl.nondet.web.request(status_url, method="GET")
+    except Exception as exc:
+        return "", -1, type(exc).__name__
+    try:
+        code = _http_status(response)
+        text = _page_text(_response_text(response))
+    except Exception:
+        return "", -1, "RESPONSE_UNREADABLE"
+    return text, code, ""
 
 
 def _read(mapping, key, default=0):
@@ -498,6 +686,18 @@ class Groundtruth(gl.contract.Contract):
             + int(_read(self.checks_planned, service_id, 0))
         )
 
+    def _per_service_cap(self) -> int:
+        """How many checks one service may hold in the shared ledger.
+
+        The ledger is shared by every service, and `run_check` is
+        permissionless, so without a per-service share one caller could fill
+        the ledger with their own service and shut the measurement service
+        down for everybody else. A tenth of the ledger per service keeps the
+        ledger useful for a registry of services; the rate limit and the
+        transaction fee bound how fast it can be spent.
+        """
+        return max(10, int(self.max_checks_total) // 10)
+
     def _uptime_bps(self, service_id: u256) -> int:
         billable = self._billable(service_id)
         if billable == 0:
@@ -512,8 +712,17 @@ class Groundtruth(gl.contract.Contract):
         return conclusive * 10000 // total
 
     def _has_enough_evidence(self, service_id: u256, policy: dict) -> bool:
-        total = int(_read(self.checks_total, service_id, 0))
-        if total < int(policy["min_checks"]):
+        """Whether the service has enough *conclusive* checks to publish a verdict.
+
+        A check that could not be reached, or a failure that could not be
+        attributed, is not a measurement of the service. It counts against
+        coverage, and it does not count towards the minimum number of checks
+        the policy asks for.
+        """
+        conclusive = self._billable(service_id)
+        if conclusive <= 0:
+            return False
+        if conclusive < int(policy["min_checks"]):
             return False
         return self._coverage_bps(service_id) >= int(policy["min_coverage_bps"])
 
@@ -626,26 +835,38 @@ class Groundtruth(gl.contract.Contract):
         """
 
         def leader_fn():
-            page = ""
-            error = ""
-            try:
-                response = gl.nondet.web.request(status_url, method="GET")
-                page = _page_text(_response_text(response))
-            except Exception as exc:
-                error = type(exc).__name__
+            page, code, error = _fetch_feed(status_url)
+            if code > 0 and not (200 <= code < 300):
+                # The feed itself is broken. A page that answers with an error
+                # can still carry a stale document, and a stale document must
+                # not be used as evidence about the provider's present state.
+                return _no_blame("STATUS_FEED_HTTP_" + str(code))
             if page.strip() == "":
-                return {
-                    "verdict": UNATTRIBUTED,
-                    "reason_code": "STATUS_FEED_UNAVAILABLE" if error else "STATUS_FEED_EMPTY",
-                    "quote": "",
-                    "incident_id": "",
-                    "indicator": "",
-                }
+                return _no_blame(
+                    "STATUS_FEED_UNAVAILABLE" if error else "STATUS_FEED_EMPTY"
+                )
 
+            clean = _sanitize(page)
             indicator = _status_indicator(page)
             description = _status_description(page)
             entries = _announced_entries(page)
-            parsed = _ask_model(_attribution_prompt(page, service_name, failure_reason))
+
+            if indicator == "":
+                # An unstructured feed is the only kind where the model reads
+                # prose and decides, so it is the only kind where an injected
+                # instruction could steer the verdict. Such a feed is not used
+                # at all: there is no way to tell an announcement from an
+                # instruction on it, so nothing is blamed.
+                if _injected_segments(page) != []:
+                    return _no_blame("FEED_CONTAINS_INSTRUCTIONS")
+                feed_text = clean
+            else:
+                # A machine-readable feed decides the direction itself, so the
+                # model cannot steer it. The quote is bound to the provider's
+                # own fields, never to the model's wording.
+                feed_text = page
+
+            parsed = _ask_model(_attribution_prompt(feed_text, service_name, failure_reason))
 
             proposed_verdict = ""
             proposed_quote = ""
@@ -655,21 +876,18 @@ class Groundtruth(gl.contract.Contract):
                 proposed_verdict = str(parsed.get("verdict", ""))
                 proposed_quote = str(parsed.get("quote", ""))[:300]
                 proposed_incident = str(parsed.get("incident_id", ""))[:120]
-                proposed_reason = str(parsed.get("reason_code", "UNSPECIFIED"))[:40]
+                proposed_reason = _clean_reason(str(parsed.get("reason_code", "")))
 
             # --- layer 1: what the provider itself says ----------------------
             if indicator != "":
                 verdict = _structured_verdict(indicator, entries)
-                if proposed_verdict in (FAULT, PLANNED) and proposed_verdict != verdict:
+                if verdict == UNATTRIBUTED:
+                    # The provider's own feed says both things at once.
+                    return _no_blame("AMBIGUOUS_PROVIDER_STATUS", indicator)
+                if proposed_verdict != "" and proposed_verdict != verdict:
                     # The model read the feed differently from the provider's
                     # own machine-readable status. Nobody is blamed for that.
-                    return {
-                        "verdict": UNATTRIBUTED,
-                        "reason_code": "CONTRADICTED_BY_PROVIDER_STATUS",
-                        "quote": proposed_quote if _quote_present(proposed_quote, page) else "",
-                        "incident_id": "",
-                        "indicator": indicator,
-                    }
+                    return _no_blame("CONTRADICTED_BY_PROVIDER_STATUS", indicator)
                 reason_code = (
                     proposed_reason
                     if proposed_reason != "UNSPECIFIED"
@@ -680,82 +898,41 @@ class Groundtruth(gl.contract.Contract):
                     )
                 )
                 # The binding quote is the piece of the feed the claim is about:
-                # the open incident or maintenance window when there is one, and
-                # the provider's own status line when there is nothing open.
+                # the open incident or the maintenance window when there is one,
+                # and the provider's own status line when there is nothing open.
                 # Both are stable, unlike the rest of the feed.
-                quote = ""
-                incident_id = ""
-                if entries != []:
-                    chosen = entries[0]
-                    if proposed_quote != "":
-                        for entry in entries:
-                            if _quote_present(proposed_quote, entry["name"]) or _quote_present(
-                                entry["name"], proposed_quote
-                            ):
-                                chosen = entry
-                                break
-                    if _quote_present(chosen["name"], page):
-                        quote = chosen["name"]
-                        incident_id = chosen["id"]
-                if quote == "" and description != "" and _quote_present(description, page):
-                    quote = description
-                if quote == "" and proposed_quote != "" and _quote_present(proposed_quote, page):
-                    quote = proposed_quote
+                quote, incident_id = _structured_quote(
+                    verdict, entries, description, page, proposed_quote
+                )
                 if quote == "":
-                    return {
-                        "verdict": UNATTRIBUTED,
-                        "reason_code": "QUOTE_MISSING",
-                        "quote": "",
-                        "incident_id": "",
-                        "indicator": indicator,
-                    }
+                    return _no_blame("QUOTE_MISSING", indicator)
+                if proposed_incident != "" and proposed_incident != incident_id:
+                    # The model named an incident the binding entry does not
+                    # carry, so its identifier is not used.
+                    proposed_incident = incident_id
                 return {
                     "verdict": verdict,
                     "reason_code": reason_code,
                     "quote": quote,
-                    "incident_id": incident_id,
+                    "incident_id": incident_id if incident_id != "" else proposed_incident,
                     "indicator": indicator,
                 }
 
             # --- unstructured feed: the quote protocol alone ------------------
             if parsed == {}:
-                return {
-                    "verdict": UNATTRIBUTED,
-                    "reason_code": "MODEL_UNAVAILABLE",
-                    "quote": "",
-                    "incident_id": "",
-                    "indicator": "",
-                }
+                return _no_blame("MODEL_UNAVAILABLE")
             if proposed_verdict not in VERDICTS:
-                return {
-                    "verdict": UNATTRIBUTED,
-                    "reason_code": "INVALID_VERDICT",
-                    "quote": "",
-                    "incident_id": "",
-                    "indicator": "",
-                }
+                return _no_blame("INVALID_VERDICT")
             if proposed_verdict == UNATTRIBUTED:
-                return {
-                    "verdict": UNATTRIBUTED,
-                    "reason_code": (
-                        proposed_reason if proposed_reason != "UNSPECIFIED" else "UNATTRIBUTED"
-                    ),
-                    "quote": "",
-                    "incident_id": "",
-                    "indicator": "",
-                }
-            if not _quote_present(proposed_quote, page):
+                return _no_blame(
+                    proposed_reason if proposed_reason != "UNSPECIFIED" else "UNATTRIBUTED"
+                )
+            if not _quote_present(proposed_quote, clean):
                 # The model reached a conclusion but did not cite anything that
                 # is really in the feed. The conclusion is dropped: without
                 # evidence it is an opinion. The failure itself is still
                 # recorded, without blame.
-                return {
-                    "verdict": UNATTRIBUTED,
-                    "reason_code": "QUOTE_MISSING",
-                    "quote": "",
-                    "incident_id": "",
-                    "indicator": "",
-                }
+                return _no_blame("QUOTE_MISSING")
             return {
                 "verdict": proposed_verdict,
                 "reason_code": proposed_reason,
@@ -773,53 +950,63 @@ class Groundtruth(gl.contract.Contract):
             verdict = data.get("verdict")
             if verdict not in VERDICTS:
                 return False
-            quote = str(data.get("quote", ""))
-            leader_indicator = str(data.get("indicator", ""))
-            page = ""
-            try:
-                response = gl.nondet.web.request(status_url, method="GET")
-                page = _page_text(_response_text(response))
-            except Exception:
-                pass
-
             if verdict == UNATTRIBUTED:
                 # Nobody is blamed. The measurement every validator agreed on
                 # is kept: an attribution that could not be proven is not a
-                # reason to throw the fact away. The only thing still checked
-                # is that the record does not carry evidence the validator
-                # cannot find in its own copy.
-                if quote == "":
-                    return True
-                return _quote_present(quote, page)
+                # reason to throw the fact away. An unattributed record never
+                # carries a quote, so there is no evidence to check.
+                return True
 
             # A verdict that carries a conclusion: the quote must be in the
             # validator's own copy of the feed.
-            if page.strip() == "":
+            quote = str(data.get("quote", ""))
+            leader_indicator = str(data.get("indicator", ""))
+            page, code, _ = _fetch_feed(status_url)
+            if code > 0 and not (200 <= code < 300):
                 return False
-            if not _quote_present(quote, page):
+            if page.strip() == "":
                 return False
             if leader_indicator != "":
                 # The provider's machine-readable status must be the same in
-                # both copies, and it must imply the same verdict.
+                # both copies, it must imply the same verdict, and the quote
+                # must be in the validator's own copy of the feed.
                 indicator = _status_indicator(page)
                 if indicator != leader_indicator:
                     return False
                 if _structured_verdict(indicator, _announced_entries(page)) != verdict:
                     return False
+                if not _quote_present(quote, page):
+                    return False
+                return True
+            # An unstructured feed: the validator looks for the quote in the
+            # sanitized text, and refuses a feed that carries instructions.
+            if _injected_segments(page) != []:
+                return False
+            if not _quote_present(quote, _sanitize(page)):
+                return False
             return True
 
-        return _as_dict(gl.vm.run_nondet(leader_fn, validator_fn))
+        try:
+            return _as_dict(gl.vm.run_nondet(leader_fn, validator_fn))
+        except Exception:
+            # The validators did not corroborate the blame. The measurement is
+            # kept and nobody is blamed: a failure to prove blame is never a
+            # reason to throw the failure away.
+            return _no_blame("ATTRIBUTION_NOT_CORROBORATED")
 
     @gl.public.write
     def run_check(self, service_id: u256) -> str:
         """Run one distributed measurement of a registered service.
 
-        Anyone may call this. The contract enforces a per-service rate limit so a
-        third party's API cannot be hammered, and the caller pays the transaction fee.
+        Anyone may call this. The contract enforces a per-service rate limit so
+        a third party's API cannot be hammered, and the caller pays the
+        transaction fee.
         """
         self._require_service(service_id)
         if len(self.checks) >= int(self.max_checks_total):
             raise gl.vm.UserError("check ledger is full")
+        if int(_read(self.checks_total, service_id, 0)) >= self._per_service_cap():
+            raise gl.vm.UserError("per-service check limit reached")
         policy = self._policy(service_id)
         now = _now()
         last = int(_read(self.service_last_check_at, service_id, 0))
@@ -865,7 +1052,10 @@ class Groundtruth(gl.contract.Contract):
         if status == "DOWN":
             status_url = str(_read(self.service_status_url, service_id, ""))
             if status_url == "":
-                attribution = FAULT
+                # There is no feed to read, so there is no evidence to blame
+                # anybody with. The failure is recorded, nobody is blamed, and
+                # it counts against coverage rather than against the provider.
+                attribution = UNATTRIBUTED
                 reason = reason + "|NO_STATUS_FEED"
             else:
                 verdict = self._classify_failure(
@@ -936,6 +1126,12 @@ class Groundtruth(gl.contract.Contract):
         """Full state of a service as JSON."""
         self._require_service_exists(service_id)
         policy = self._policy(service_id)
+        # The wei amounts are also published as decimal strings. A JSON number
+        # is an IEEE-754 double in every reader, so a fee above 2^53 wei would
+        # not survive the trip; the string does.
+        policy_view = dict(policy)
+        policy_view["monthly_fee_wei_str"] = str(policy["monthly_fee_wei"])
+        credit_amount = self._credit_amount_wei(service_id, policy)
         return _canonical_json(
             {
                 "id": int(service_id),
@@ -943,7 +1139,7 @@ class Groundtruth(gl.contract.Contract):
                 "url": str(_read(self.service_url, service_id, "")),
                 "status_url": str(_read(self.service_status_url, service_id, "")),
                 "owner": str(_read(self.service_owner, service_id, "")),
-                "policy": policy,
+                "policy": policy_view,
                 "state": int(_read(self.service_state, service_id, 0)),
                 "verdict": self._verdict(service_id, policy),
                 "created_at": int(_read(self.service_created_at, service_id, 0)),
@@ -958,7 +1154,8 @@ class Groundtruth(gl.contract.Contract):
                 "uptime_bps": self._uptime_bps(service_id),
                 "coverage_bps": self._coverage_bps(service_id),
                 "credit_bps": self._credit_bps(service_id, policy),
-                "credit_amount_wei": self._credit_amount_wei(service_id, policy),
+                "credit_amount_wei": credit_amount,
+                "credit_amount_wei_str": str(credit_amount),
                 "retired": bool(_read(self.service_retired, service_id, False)),
             }
         )
@@ -978,9 +1175,15 @@ class Groundtruth(gl.contract.Contract):
 
     @gl.public.view
     def get_checks(self, service_id: u256, limit: u256) -> str:
-        """The most recent ledger records for a service (newest first) as JSON."""
+        """The most recent ledger records for a service (newest first) as JSON.
+
+        The cap is the size of the whole ledger, not an arbitrary number: a
+        reader that wants to re-derive the published figures needs every
+        record, and a truncated history would make the derivation disagree
+        with the contract for the wrong reason.
+        """
         self._require_service_exists(service_id)
-        count = min(int(limit), 50)
+        count = min(int(limit), int(self.max_checks_total))
         records = []
         for index in range(len(self.checks), 0, -1):
             if len(records) >= count:
@@ -1065,10 +1268,12 @@ class Groundtruth(gl.contract.Contract):
 def _attribution_prompt(page: str, service_name: str, failure_reason: str) -> str:
     """Prompt for the failure attribution, with the fetched page fenced as data.
 
-    The page is untrusted: it may contain text that looks like instructions. The
-    model is told explicitly that the content is evidence only, and it must answer
-    with a fixed shape and a verbatim quote, which validators check against their
-    own copy of the page.
+    The page is untrusted: it may contain text that looks like instructions.
+    Before it reaches the model the contract removes every sentence that
+    addresses the model, so the model is shown evidence rather than orders.
+    It is told explicitly that the content is evidence only, and it must answer
+    with a fixed shape and a verbatim quote, which the validators check against
+    their own copy of the page.
 
     The prompt is explicit about what each verdict has to be backed by. A fault
     is proven by the provider saying that it is operating normally, not by the
@@ -1106,7 +1311,8 @@ def _attribution_prompt(page: str, service_name: str, failure_reason: str) -> st
         '  "reason_code": a short SNAKE_CASE code;\n'
         '  "incident_id": the identifier of the covering incident, or an empty '
         "string;\n"
-        '  "quote": a verbatim excerpt (at least 8 characters) from the status feed '
-        "that supports the verdict, or an empty string for UNVERIFIABLE.\n"
+        '  "quote": a verbatim excerpt (at least 8 characters, ignoring punctuation) '
+        "from the status feed that supports the verdict, or an empty string for "
+        "UNVERIFIABLE.\n"
         "Respond with JSON only."
     )

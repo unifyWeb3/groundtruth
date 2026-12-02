@@ -11,6 +11,9 @@ export interface Policy {
   credit_bps_per_point: number;
   max_credit_bps: number;
   monthly_fee_wei: number;
+  /** The same fee as an exact decimal string; a JSON number cannot hold a
+   *  wei amount above 2^53. */
+  monthly_fee_wei_str?: string;
   min_checks: number;
   min_coverage_bps: number;
   confirm_failures: number;
@@ -43,6 +46,9 @@ export interface Service {
   coverage_bps: number;
   credit_bps: number;
   credit_amount_wei: number;
+  /** The same amount as an exact decimal string; a JSON number cannot hold a
+   *  wei amount above 2^53. */
+  credit_amount_wei_str?: string;
   retired: boolean;
 }
 

@@ -8,13 +8,16 @@
 //
 // The rules below mirror `contracts/groundtruth.py`:
 //   * billable checks   = up + provider faults + planned maintenance
+//   * conclusive checks = billable checks (an unattributable failure is not a
+//                         measurement of the service)
 //   * uptime            = up / billable              (basis points, floored)
 //   * coverage          = conclusive / total         (basis points, floored)
-//   * conclusive        = total - unverifiable
-//   * enough evidence   = total >= min_checks AND coverage >= min_coverage_bps
+//   * enough evidence   = conclusive >= min_checks AND billable > 0
+//                         AND coverage >= min_coverage_bps
 //   * credit            = min(max_credit_bps,
 //                              (target - uptime) * credit_bps_per_point / 100)
-//   * credit amount     = monthly_fee_wei * credit_bps / 10000
+//   * credit amount     = monthly_fee_wei * credit_bps / 10000, in exact
+//                         integer arithmetic
 //   * state machine     = UP -> HEALTHY, fault streak >= confirm_failures -> BREACHED,
 //                         one fault -> WARNING, planned -> WARNING, unverifiable -> unchanged
 
@@ -27,12 +30,13 @@ export interface Derived {
   planned: number;
   unverifiable: number;
   billable: number;
+  conclusive: number;
   uptimeBps: number;
   coverageBps: number;
   enoughEvidence: boolean;
   verdict: "MEASURED" | "INSUFFICIENT_EVIDENCE";
   creditBps: number;
-  creditAmountWei: number;
+  creditAmountWei: string;
   state: ServiceState;
   failStreak: number;
   breachCount: number;
@@ -94,9 +98,13 @@ export function deriveService(records: Check[], policy: Policy): Derived {
 
   const total = ordered.length;
   const billable = up + fault + planned;
+  const conclusive = billable;
   const uptimeBps = billable === 0 ? 0 : Math.floor((up * 10000) / billable);
   const coverageBps = total === 0 ? 0 : Math.floor(((total - unverifiable) * 10000) / total);
-  const enoughEvidence = total >= policy.min_checks && coverageBps >= policy.min_coverage_bps;
+  const enoughEvidence =
+    conclusive > 0 &&
+    conclusive >= policy.min_checks &&
+    coverageBps >= policy.min_coverage_bps;
 
   let creditBps = 0;
   if (enoughEvidence) {
@@ -108,7 +116,7 @@ export function deriveService(records: Check[], policy: Policy): Derived {
       );
     }
   }
-  const creditAmountWei = Math.floor((policy.monthly_fee_wei * creditBps) / 10000);
+  const creditAmountWei = creditAmount(policy, creditBps);
 
   return {
     total,
@@ -117,6 +125,7 @@ export function deriveService(records: Check[], policy: Policy): Derived {
     planned,
     unverifiable,
     billable,
+    conclusive,
     uptimeBps,
     coverageBps,
     enoughEvidence,
@@ -127,6 +136,25 @@ export function deriveService(records: Check[], policy: Policy): Derived {
     failStreak,
     breachCount,
   };
+}
+
+/**
+ * The credit amount in wei, as an exact decimal string.
+ *
+ * The arithmetic is done with BigInt, because the fee is an amount of wei and
+ * a fee above 2^53 does not survive a JavaScript number. The contract
+ * publishes the same amount as a string for the same reason.
+ */
+export function creditAmount(policy: Policy, creditBps: number): string {
+  const raw = policy.monthly_fee_wei_str ?? String(policy.monthly_fee_wei ?? 0);
+  let fee: bigint;
+  try {
+    fee = BigInt(raw);
+  } catch {
+    fee = 0n;
+  }
+  if (fee < 0n) fee = 0n;
+  return ((fee * BigInt(Math.trunc(creditBps))) / 10_000n).toString();
 }
 
 export interface PipelineStep {
@@ -140,14 +168,24 @@ const REASON_LABELS: Record<string, string> = {
   OK: "the endpoint answered as claimed",
   FETCH_FAILED: "the endpoint could not be reached at all",
   RESPONSE_UNREADABLE: "the response could not be read",
-  NO_STATUS_FEED: "no incident feed was configured, so the failure counts against the provider",
+  NO_STATUS_FEED: "no incident feed was configured, so there was no evidence to blame anybody with",
   NO_MAINTENANCE_OR_INCIDENT_PUBLISHED: "the provider's status page announces no incident, so the failure counts against the provider",
   MAINTENANCE_WINDOW: "the provider published a maintenance window that covers this failure",
   INCIDENT_PUBLISHED: "the provider published an incident covering this failure",
-  QUOTE_MISSING: "the model named no verifiable quote, so nothing was accepted",
+  PROVDER_REPORTS_NO_INCIDENT: "the provider publishes that it is operational",
+  PLANNED_MAINTENANCE_ANNOUNCED: "the provider published a maintenance window that covers this failure",
+  QUOTE_MISSING: "no quote from the feed could be verified, so nothing was accepted",
   MODEL_UNAVAILABLE: "the model could not be reached, so the failure was left unattributed",
+  INVALID_VERDICT: "the model did not answer with a verdict, so the failure was left unattributed",
+  UNATTRIBUTED: "the failure could not be attributed",
   UNSPECIFIED: "the model gave no reason code",
   FEED_UNREADABLE: "the incident feed could not be read",
+  STATUS_FEED_EMPTY: "the incident feed was empty",
+  STATUS_FEED_UNAVAILABLE: "the incident feed could not be fetched",
+  FEED_CONTAINS_INSTRUCTIONS: "the incident feed contains text addressed to the model, so it was not used",
+  CONTRADICTED_BY_PROVIDER_STATUS: "the model and the provider's own status disagreed, so nobody was blamed",
+  AMBIGUOUS_PROVIDER_STATUS: "the provider's feed announced both an incident and a maintenance, so nobody was blamed",
+  ATTRIBUTION_NOT_CORROBORATED: "the validators could not corroborate the blame, so nobody was blamed",
 };
 
 export function describeReason(reason: string): string {
@@ -255,7 +293,7 @@ export function explainCheck(record: Check): PipelineStep[] {
       return {
         key: "attribute",
         title: "Attribute the failure",
-        outcome: "skipped",
+        outcome: "failed",
         detail: describeReason(attributionPart),
       };
     }
@@ -310,6 +348,15 @@ export function explainCheck(record: Check): PipelineStep[] {
         title: "Account for it",
         outcome: "done",
         detail: "counted as billable, but the uptime numerator stays at zero",
+      };
+    }
+    if (record.attribution === "UNVERIFIABLE") {
+      return {
+        key: "account",
+        title: "Account for it",
+        outcome: "warn",
+        detail:
+          "counted against coverage, not against the provider's uptime: nobody could be blamed for it",
       };
     }
     return {

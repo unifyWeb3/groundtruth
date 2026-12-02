@@ -71,19 +71,28 @@ read.
 4. **Nondeterministic phase 2 — the attribution (only when the status is `DOWN`).** This runs in
    two layers, and the second one is what makes it safe to publish.
 
+   **No evidence, no blame.** A service with no incident feed configured, a feed that cannot be
+   fetched, a feed that answers with an error, and a feed the validators cannot read: none of these
+   produces a blame verdict. The failure is recorded, nobody is blamed, and it counts against
+   coverage rather than against the provider's uptime.
+
    **Layer 1 — the provider's own machine-readable status decides the direction.** When the feed is
    a Statuspage-compatible document, it publishes an overall `status.indicator` and the incidents
    and maintenance windows that are still open. Those are facts, not opinions:
 
-   | Indicator | Open windows | Verdict |
-   |---|---|---|
-   | `none` | — | `PROVIDER_FAULT` — the provider publishes that nothing is wrong, so the failure is unannounced. |
-   | anything else | a scheduled or in-progress maintenance | `PLANNED` — the work was announced in advance. |
-   | anything else | an open incident, no maintenance | `PROVIDER_FAULT` — something is announced, but it is not planned work. |
+   | Announced by the provider | Verdict |
+   |---|---|
+   | An open **incident** (whatever its own status) | `PROVIDER_FAULT` — the provider is in an incident. |
+   | A maintenance window **in progress** | `PLANNED` — the work was announced and is happening. |
+   | An incident *and* a maintenance in progress | nobody is blamed — the feed is ambiguous (`AMBIGUOUS_PROVIDER_STATUS`). |
+   | Nothing, and the indicator says everything is fine | `PROVIDER_FAULT` — the failure is unannounced. |
+   | The indicator says `maintenance` | `PLANNED`. |
 
-   The model cannot contradict this. If it reaches a different conclusion, the failure is recorded
-   **without blame** with the reason code `CONTRADICTED_BY_PROVIDER_STATUS`: nobody is blamed for a
-   disagreement.
+   The model cannot contradict this. If it reaches a different conclusion — including
+   `UNVERIFIABLE` — the failure is recorded **without blame** with the reason code
+   `CONTRADICTED_BY_PROVIDER_STATUS`: nobody is blamed for a disagreement. The reason code the
+   model supplies is kept only if it looks like a code (`[A-Z0-9_]{1,40}`); otherwise the contract
+   uses its own.
 
    **Layer 2 — the quote binds the verdict to the evidence.** Whatever the verdict, the leader has to
    cite a piece of the feed, in the fixed JSON shape
@@ -91,7 +100,12 @@ read.
    "incident_id": str, "quote": str}`. The leader checks the quote in its own copy first; the
    validators re-fetch the feed and require the quote to occur in *their* copy. Matching is done on
    canonicalised text (lowercased, punctuation stripped, whitespace collapsed) so that formatting
-   differences between two copies of the same page do not hide a real quote.
+   differences between two copies of the same page do not hide a real quote. The minimum length of
+   a quote is checked **after** canonicalisation: eight punctuation marks and one letter normalise
+   to one character, and one character is in every page there is.
+
+   On a structured feed the quote is bound to the entry that supports the verdict — a maintenance
+   window for `PLANNED`, an open incident for `PROVIDER_FAULT` — and never to the model's wording.
 
    **The feed is canonicalised before anyone reads it.** Status pages are HTML or RSS. The model is
    shown the visible words, not the markup: in GitHub's status page the current status sits 55,853
@@ -99,13 +113,26 @@ read.
    becomes 22 KB. The leader and the validators use the same canonical text, so a quote copied off
    the visible page is found in their copy too.
 
+   **An injected instruction is not evidence.** A page can try to talk to the model instead of
+   describing a service. Before the model reads an unstructured feed, every sentence that addresses
+   the model is removed, and a quote is looked for in what is left. A feed that carries such a
+   sentence is not used at all: there is no way to tell an announcement from an instruction on it,
+   so nobody is blamed (`FEED_CONTAINS_INSTRUCTIONS`). On a structured feed the direction is decided
+   by the provider's own fields, so an injected sentence cannot change the verdict.
+
    **The degradation is part of the protocol.** A validator that cannot confirm a *conclusion*
-   rejects it and the transaction ends undetermined: no blame is published. A validator that cannot
-   confirm an *absence of a conclusion* accepts it, and the failure is recorded without blame. A
-   failure to prove blame never discards a measurement that every validator agreed on.
+   rejects it. The contract catches that and records the failure **without blame**
+   (`ATTRIBUTION_NOT_CORROBORATED`), so the measurement every validator agreed on survives. A
+   validator that cannot confirm an *absence of a conclusion* accepts it. Either way, a failure to
+   prove blame never turns a measurement into a success, and never counts against the provider's
+   uptime.
 5. The contract records a check: `{id, service_id, timestamp, status, attribution, reason_code,
    quote, incident_id, source_url, caller, state, evidence_digest}` and updates the counters, the
    warning/breach state machine, the measured uptime and the credit entitlement.
+
+   The ledger is shared by every service, so one service cannot take all of it: a service may hold
+   at most a tenth of `max_checks_total` records. The caller pays the transaction fee for every
+   check, and the per-service rate limit bounds how fast the ledger can be spent.
 
 ### Flow C — Read the truth (anyone, no wallet)
 

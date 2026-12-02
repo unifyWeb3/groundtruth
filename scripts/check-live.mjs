@@ -100,18 +100,35 @@ const getTransaction = (hash) => rpc(() => client.getTransaction({ hash }), `tx 
 // 1. Transactions
 // --------------------------------------------------------------------------- //
 const evidencePath = resolve(repoRoot, args.evidence);
-let evidence = { runs: [] };
-if (existsSync(evidencePath)) {
-  evidence = JSON.parse(readFileSync(evidencePath, "utf8"));
+let evidence = null;
+if (!existsSync(evidencePath)) {
+  console.error(` FAIL  missing evidence file: ${evidencePath}`);
+  failures.push("missing evidence file");
+} else {
+  try {
+    evidence = JSON.parse(readFileSync(evidencePath, "utf8"));
+  } catch (error) {
+    console.error(` FAIL  the evidence file is not valid JSON: ${error.message}`);
+    failures.push("unreadable evidence file");
+  }
 }
 
 console.log("\n[1] recorded transactions");
-if (!evidence.runs || evidence.runs.length === 0) {
-  console.log("  (no evidence file yet - skipping)");
+if (!evidence) {
+  console.error(" FAIL  there is no evidence to check");
+} else if (!evidence.runs || evidence.runs.length === 0) {
+  console.error(" FAIL  the evidence file records no transactions");
+  failures.push("empty evidence file");
 } else {
-  // Runs that belong to a group are checked as a group: the rate limit is a
-  // property of the group (exactly one check may be accepted in the window),
-  // not of any single transaction.
+  // The expectations live here, not in the evidence file. A file that says
+  // what it expects would only be checked against itself.
+  //
+  //   * every recorded transaction has to be FINALIZED;
+  //   * every transaction outside a group has to have run the contract
+  //     successfully;
+  //   * the rate-limit group has to be three transactions for the same
+  //     service from three different accounts, of which exactly one is
+  //     accepted and the other two are refused.
   const groups = new Map();
   for (const run of evidence.runs) {
     let tx = null;
@@ -122,19 +139,24 @@ if (!evidence.runs || evidence.runs.length === 0) {
       console.log(` FAIL  ${run.label}: could not read tx ${run.tx}`);
       continue;
     }
-    const expectedStatus = run.expectStatus || "FINALIZED";
-    const statusOk = tx.statusName === expectedStatus;
-    if (!statusOk) failures.push(`tx ${run.tx} status ${tx.statusName} != ${expectedStatus}`);
+    const statusOk = tx.statusName === "FINALIZED";
+    if (!statusOk) {
+      failures.push(`tx ${run.tx} status ${tx.statusName} != FINALIZED`);
+    }
 
-    if (run.group || /group/i.test(run.expectExecution || "")) {
-      const name = run.group || "group";
+    if (run.group) {
+      const name = run.group;
       if (!groups.has(name)) groups.set(name, []);
       groups.get(name).push({ run, tx, statusOk });
       continue;
     }
 
-    const execOk = !run.expectExecution || tx.txExecutionResultName === run.expectExecution;
-    if (!execOk) failures.push(`tx ${run.tx} execution ${tx.txExecutionResultName} != ${run.expectExecution}`);
+    const execOk = tx.txExecutionResultName === "FINISHED_WITH_RETURN";
+    if (!execOk) {
+      failures.push(
+        `tx ${run.tx} execution ${tx.txExecutionResultName} != FINISHED_WITH_RETURN`,
+      );
+    }
     console.log(
       `${statusOk && execOk ? "  ok  " : " FAIL "} ${run.label}: ${tx.statusName} / ${tx.txExecutionResultName} ${network.explorer}/tx/${run.tx}`,
     );
@@ -144,18 +166,25 @@ if (!evidence.runs || evidence.runs.length === 0) {
     const accepted = members.filter((m) => m.tx.txExecutionResultName === "FINISHED_WITH_RETURN");
     const refused = members.filter((m) => m.tx.txExecutionResultName === "FINISHED_WITH_ERROR");
     const statusesOk = members.every((m) => m.statusOk);
-    const ok = statusesOk && accepted.length === 1 && refused.length === members.length - 1;
-    if (!ok) {
-      failures.push(
-        `group ${name}: ${accepted.length} accepted and ${refused.length} refused out of ${members.length}`,
-      );
+    const services = new Set(members.map((m) => String(m.run.args?.[0] ?? "")));
+    const callers = new Set(members.map((m) => String(m.tx.from_address ?? "")));
+    const problems = [];
+    if (members.length !== 3) problems.push(`${members.length} members, expected 3`);
+    if (services.size !== 1) problems.push(`${services.size} services, expected 1`);
+    if (callers.size !== members.length) {
+      problems.push(`${callers.size} distinct callers for ${members.length} members`);
     }
+    if (accepted.length !== 1) problems.push(`${accepted.length} accepted, expected 1`);
+    if (refused.length !== 2) problems.push(`${refused.length} refused, expected 2`);
+    if (!statusesOk) problems.push("a member is not FINALIZED");
+    const ok = problems.length === 0;
+    if (!ok) failures.push(`group ${name}: ${problems.join(", ")}`);
     console.log(
-      `${ok ? "  ok  " : " FAIL "} group ${name}: ${accepted.length} accepted, ${refused.length} refused (exactly one may be accepted)`,
+      `${ok ? "  ok  " : " FAIL "} group ${name}: ${accepted.length} accepted, ${refused.length} refused, ${callers.size} distinct callers (exactly one may be accepted)`,
     );
     for (const member of members) {
       console.log(
-        `        ${member.run.label}: ${member.tx.statusName} / ${member.tx.txExecutionResultName} ${network.explorer}/tx/${member.run.tx}`,
+        `        ${member.run.label}: ${member.tx.statusName} / ${member.tx.txExecutionResultName} from ${member.tx.from_address} ${network.explorer}/tx/${member.run.tx}`,
       );
     }
   }
@@ -167,20 +196,22 @@ if (!evidence.runs || evidence.runs.length === 0) {
 console.log("\n[2] contract state");
 const serviceCount = Number(await readContract("get_service_count"));
 const checkCount = Number(await readContract("get_check_count"));
-console.log(`  services: ${serviceCount}   checks: ${checkCount}`);
+const maxChecks = Number(await readContract("get_max_checks"));
+console.log(`  services: ${serviceCount}   checks: ${checkCount}   ledger cap: ${maxChecks}`);
 if (checkCount === 0) {
   console.error(" FAIL  the contract has no check records; nothing to re-derive");
   failures.push("empty ledger");
 }
 
 const ledger = [];
-const limit = Math.min(checkCount, 500);
+const limit = Math.min(checkCount, maxChecks);
 for (let index = 1; index <= limit; index += 1) {
   const raw = await readContract("get_check", [index]);
   ledger.push(JSON.parse(raw));
 }
 if (checkCount > limit) {
-  console.log(`  note: only the first ${limit} of ${checkCount} records were read`);
+  console.error(` FAIL  the ledger holds more records than the contract's own cap`);
+  failures.push("ledger longer than its cap");
 }
 check("ledger length", ledger.length, limit);
 
@@ -208,14 +239,19 @@ for (let serviceId = 1; serviceId <= serviceCount; serviceId += 1) {
 
   const uptime = billable === 0 ? 0 : Math.floor((up * 10000) / billable);
   const coverage = total === 0 ? 0 : Math.floor(((total - unverifiable) * 10000) / total);
+  // The minimum number of checks counts conclusive checks only, exactly like
+  // the contract does.
   const enough =
-    total >= policy.min_checks && coverage >= policy.min_coverage_bps;
+    billable > 0 && billable >= policy.min_checks && coverage >= policy.min_coverage_bps;
   let credit = 0;
   if (enough) {
     const shortfall = Math.max(0, policy.target_uptime_bps - uptime);
     credit = Math.min(policy.max_credit_bps, Math.floor((shortfall * policy.credit_bps_per_point) / 100));
   }
-  const creditAmount = Math.floor((policy.monthly_fee_wei * credit) / 10000);
+  // Wei amounts are exact integers. A JSON number cannot hold one above 2^53,
+  // so the published strings are used when they are there.
+  const fee = BigInt(policy.monthly_fee_wei_str ?? String(policy.monthly_fee_wei));
+  const creditAmount = (fee * BigInt(credit)) / 10000n;
 
   // Replay the state machine.
   let state = 0;
@@ -249,7 +285,11 @@ for (let serviceId = 1; serviceId <= serviceCount; serviceId += 1) {
   check(`${label} coverage_bps`, published.coverage_bps, coverage);
   check(`${label} verdict`, published.verdict, enough ? "MEASURED" : "INSUFFICIENT_EVIDENCE");
   check(`${label} credit_bps`, published.credit_bps, credit);
-  check(`${label} credit_amount_wei`, published.credit_amount_wei, creditAmount);
+  check(
+    `${label} credit_amount_wei`,
+    published.credit_amount_wei_str ?? String(published.credit_amount_wei),
+    creditAmount.toString(),
+  );
   check(`${label} health`, Number(published.state), state);
   check(`${label} fail_streak`, published.fail_streak, streak);
   check(`${label} breach_count`, published.breach_count, breaches);

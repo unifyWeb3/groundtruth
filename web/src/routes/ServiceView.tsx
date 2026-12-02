@@ -40,7 +40,14 @@ function Comparison({
 
 export default function ServiceView({ serviceId }: { serviceId: number }) {
   const service = useAsync<Service>(() => fetchService(serviceId), [serviceId]);
-  const checks = useAsync<Check[]>(() => fetchChecks(serviceId), [serviceId]);
+  // The history is fetched once the service is known, so the request can ask
+  // for exactly as many records as the service has: the derivation needs all
+  // of them.
+  const checksTotal = service.data?.checks_total ?? 0;
+  const checks = useAsync<Check[]>(
+    () => fetchChecks(serviceId, Math.max(checksTotal, 1)),
+    [serviceId, checksTotal],
+  );
   const [showPipeline, setShowPipeline] = useState(true);
   const [showDerivation, setShowDerivation] = useState(false);
 
@@ -104,7 +111,7 @@ export default function ServiceView({ serviceId }: { serviceId: number }) {
           <Metric
             label="Service credit"
             value={bpsToPercent(data.credit_bps)}
-            note={`${weiToGen(data.credit_amount_wei)} of ${weiToGen(policy.monthly_fee_wei)}`}
+            note={`${weiToGen(data.credit_amount_wei_str ?? data.credit_amount_wei)} of ${weiToGen(policy.monthly_fee_wei_str ?? policy.monthly_fee_wei)}`}
           />
           <Metric
             label="Checks"
@@ -233,7 +240,7 @@ export default function ServiceView({ serviceId }: { serviceId: number }) {
                     />
                     <Comparison
                       label="Credit amount"
-                      published={`${data.credit_amount_wei} wei`}
+                      published={`${data.credit_amount_wei_str ?? data.credit_amount_wei} wei`}
                       derived={`${derived.creditAmountWei} wei`}
                     />
                     <Comparison
@@ -298,7 +305,7 @@ export default function ServiceView({ serviceId }: { serviceId: number }) {
             <dt>Uptime target</dt>
             <dd>{bpsToPercent(policy.target_uptime_bps)}</dd>
             <dt>Minimum checks</dt>
-            <dd>{policy.min_checks}</dd>
+            <dd>{policy.min_checks} conclusive</dd>
             <dt>Minimum coverage</dt>
             <dd>{bpsToPercent(policy.min_coverage_bps)}</dd>
             <dt>Confirm failures after</dt>
@@ -308,7 +315,7 @@ export default function ServiceView({ serviceId }: { serviceId: number }) {
             <dt>Credit per point</dt>
             <dd>{policy.credit_bps_per_point} bps, capped at {policy.max_credit_bps} bps</dd>
             <dt>Monthly fee</dt>
-            <dd>{weiToGen(policy.monthly_fee_wei)}</dd>
+            <dd>{weiToGen(policy.monthly_fee_wei_str ?? policy.monthly_fee_wei)}</dd>
             <dt>Owner</dt>
             <dd>{data.owner}</dd>
             <dt>Registered</dt>

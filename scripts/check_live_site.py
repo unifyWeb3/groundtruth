@@ -73,8 +73,25 @@ def main() -> int:
             tab.click()
             page.wait_for_timeout(3000)
             page.screenshot(path="/tmp/opencode/groundtruth-derive.png", full_page=True)
+            body = page.inner_text("body")
             print("--- the re-derivation view ---")
-            print(page.inner_text("body")[:4000])
+            print(body[:4000])
+            # The page prints one badge per comparison: "match" when the
+            # browser's own arithmetic agrees with the contract's, "differs"
+            # when it does not. A checker that only looked for errors would
+            # pass a console that disagrees with the contract, so the badges
+            # are read.
+            matches = body.count("match")
+            differs = body.count("differs")
+            print(f"\ncomparisons: {matches} match, {differs} differs")
+            if matches == 0:
+                print("FAIL: the page shows no comparison at all")
+                browser.close()
+                return 1
+            if differs != 0:
+                print("FAIL: the console's own figures disagree with the contract")
+                browser.close()
+                return 1
         else:
             page.screenshot(path="/tmp/opencode/groundtruth-service.png", full_page=True)
             print("--- the service view ---")

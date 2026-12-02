@@ -142,6 +142,42 @@ describe("deriveService", () => {
     assert.equal(derived.verdict, "INSUFFICIENT_EVIDENCE");
   });
 
+  it("counts only conclusive checks towards the minimum number of checks", () => {
+    // One check that passed and one that could not be reached: the second is
+    // not a measurement of the service, so the minimum of two is not met.
+    const derived = deriveService(
+      [
+        check({ id: 1, status: "UP" }),
+        check({ id: 2, status: "UNVERIFIABLE", reason: "FETCH_FAILED" }),
+      ],
+      policy({ min_checks: 2, min_coverage_bps: 0 }),
+    );
+    assert.equal(derived.total, 2);
+    assert.equal(derived.conclusive, 1);
+    assert.equal(derived.billable, 1);
+    assert.equal(derived.enoughEvidence, false);
+    assert.equal(derived.verdict, "INSUFFICIENT_EVIDENCE");
+  });
+
+  it("does not count an unattributable failure towards the minimum", () => {
+    const derived = deriveService(
+      [
+        check({ id: 1, status: "UP" }),
+        check({
+          id: 2,
+          status: "DOWN",
+          attribution: "UNVERIFIABLE",
+          reason: "HTTP_503|NO_STATUS_FEED",
+        }),
+      ],
+      policy({ min_checks: 2, min_coverage_bps: 0 }),
+    );
+    assert.equal(derived.fault, 0);
+    assert.equal(derived.unverifiable, 1);
+    assert.equal(derived.conclusive, 1);
+    assert.equal(derived.enoughEvidence, false);
+  });
+
   it("computes the service credit from the shortfall, capped", () => {
     const derived = deriveService(
       [check({ id: 1, status: "DOWN", attribution: "PROVIDER_FAULT" })],
@@ -155,13 +191,32 @@ describe("deriveService", () => {
     );
     // A 9.990 point shortfall at 1000 bps per point is 9990 bps, capped at 3000.
     assert.equal(derived.creditBps, 3_000);
-    assert.equal(derived.creditAmountWei, 300_000);
+    assert.equal(derived.creditAmountWei, "300000");
+  });
+
+  it("computes the credit amount exactly for a fee above 2^53", () => {
+    // A JSON number cannot hold a wei amount above 2^53, so the fee is
+    // published as a string and the arithmetic is done with BigInt.
+    const fee = 2 ** 53 + 1;
+    const derived = deriveService(
+      [check({ id: 1, status: "DOWN", attribution: "PROVIDER_FAULT" })],
+      policy({
+        min_checks: 1,
+        target_uptime_bps: 9_990,
+        credit_bps_per_point: 1_000,
+        max_credit_bps: 3_000,
+        monthly_fee_wei: 0,
+        monthly_fee_wei_str: String(fee),
+      }),
+    );
+    assert.equal(derived.creditBps, 3_000);
+    assert.equal(derived.creditAmountWei, String((BigInt(fee) * 3000n) / 10000n));
   });
 
   it("gives no credit when the target is met", () => {
     const derived = deriveService([check()], policy({ min_checks: 1 }));
     assert.equal(derived.creditBps, 0);
-    assert.equal(derived.creditAmountWei, 0);
+    assert.equal(derived.creditAmountWei, "0");
   });
 
   it("reads the history in ledger order whatever order it arrives in", () => {
@@ -211,5 +266,32 @@ describe("explainCheck", () => {
   it("describes a reason code in words", () => {
     assert.match(describeReason("HTTP_503|NO_STATUS_FEED"), /incident feed/);
     assert.equal(describeReason(""), "no reason recorded");
+  });
+
+  it("shows that a failure with no feed was not blamed on anybody", () => {
+    const steps = explainCheck(
+      check({
+        status: "DOWN",
+        attribution: "UNVERIFIABLE",
+        reason: "HTTP_503|NO_STATUS_FEED",
+      }),
+    );
+    const attribute = steps.find((step) => step.key === "attribute");
+    const account = steps.find((step) => step.key === "account");
+    assert.equal(attribute?.outcome, "failed");
+    assert.match(account?.detail ?? "", /coverage/);
+  });
+
+  it("shows that an unattributed failure is not counted against uptime", () => {
+    const steps = explainCheck(
+      check({
+        status: "DOWN",
+        attribution: "UNVERIFIABLE",
+        reason: "HTTP_503|QUOTE_MISSING",
+      }),
+    );
+    const account = steps.find((step) => step.key === "account");
+    assert.equal(account?.outcome, "warn");
+    assert.match(account?.detail ?? "", /coverage/);
   });
 });
