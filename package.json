@@ -8,8 +8,10 @@
     "deploy": "node scripts/deploy.mjs",
     "demo": "node scripts/live-demo.mjs",
     "check:live": "node scripts/check-live.mjs",
-    "lint": "node scripts/lint.mjs && npm --prefix web run typecheck",
-    "test": "python3 -m pytest tests/test_groundtruth.py -q && npm --prefix web run test",
+    "check:site": "python3 scripts/check_live_site.py",
+    "check:submission": "python3 scripts/check_submission.py",
+    "lint": "node scripts/ensure-web-deps.mjs && node scripts/lint.mjs && npm --prefix web run typecheck",
+    "test": "node scripts/ensure-web-deps.mjs && python3 -m pytest tests/test_groundtruth.py -q && npm --prefix web run test",
     "build": "node scripts/build-web.mjs",
     "verify": "npm run lint && npm run test && npm run build"
   },

@@ -35,9 +35,6 @@ jobs:
       - name: Install the SDK
         run: npm ci
 
-      - name: Install the console dependencies
-        run: npm ci --prefix web
-
       - name: Lint the contract against the Studio linter
         run: npm run lint
 

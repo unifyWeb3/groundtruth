@@ -65,8 +65,19 @@ simulated GEN: no real funds, no faucet account, no user approval.
 | Host | Vercel (static build, no server) |
 | Production URL | <https://groundtruth-oxunify.vercel.app> |
 | Project | `groundtruth` in the `oxunify` team, linked to `unifyWeb3/groundtruth` on GitHub |
-| Built from | commit `1b1f950c9367765360e1742766df56f52d3b9d19` on `master` |
-| Deployment | `dpl_76SkhqEovHoK7Tm5vQhZAGJtZHGT`, state `READY` |
+| Built from | the commit the `v1.0` tag points at, on `master` |
+| Deployment | see the history below |
+
+### Production deployment history
+
+Vercel gives every push a new deployment id, so the id of the live one
+rotates. The id of the deployment built from the tagged commit is recorded in
+the `v1.0` tag's annotation and in the project README.
+
+| Deployment | Built from | State |
+| --- | --- | --- |
+| `dpl_76SkhqEovHoK7Tm5vQhZAGJtZHGT` | `1b1f950` - the first push | `READY` |
+| `dpl_6WQU8vaihxiYX1hKVrt5HFhgzei1` | `5ebde97` - the submission text and the benchmark correction | `READY` |
 
 The console is a static single-page app. It reads the contract over the
 public RPC from the browser, so there is no backend to deploy, no API key in

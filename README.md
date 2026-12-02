@@ -87,6 +87,10 @@ npm run verify              # lint, 53 contract tests, 16 console tests, build
 npm run check:live          # re-derive every published number from the public RPC
 ```
 
+`npm install` at the root installs the SDK. The console has its own
+dependency tree, and the scripts that need it install it on first use, so a
+fresh clone needs one install command and nothing else.
+
 The contract tests run the real contract code in direct mode: the
 non-deterministic boundaries (the web fetch and the model) are mocked, the
 contract logic is not.

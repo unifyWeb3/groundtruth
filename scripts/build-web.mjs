@@ -16,6 +16,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureWebDependencies } from "./ensure-web-deps.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..");
@@ -55,13 +56,8 @@ console.log(`  contract : ${env.VITE_GENLAYER_CONTRACT_ADDRESS}`);
 
 // The console has its own dependency tree. On a clean machine (a CI runner,
 // a Vercel build) it has to be installed first.
-if (!existsSync(resolve(webRoot, "node_modules", "vite"))) {
-  console.log("installing the console dependencies");
-  const install = spawnSync("npm", ["ci"], { cwd: webRoot, stdio: "inherit" });
-  if (install.status !== 0) {
-    console.error("could not install the console dependencies");
-    process.exit(install.status ?? 1);
-  }
+if (!ensureWebDependencies()) {
+  process.exit(1);
 }
 
 const build = spawnSync("npm", ["run", "build"], { cwd: webRoot, stdio: "inherit", env });
