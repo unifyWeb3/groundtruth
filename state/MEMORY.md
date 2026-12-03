@@ -106,12 +106,24 @@ The full suite is `npm run verify` (lint, tests, build).
 
 ## What is left to do
 
-1. Redeploy the console to Vercel from the final commit and re-verify it.
-2. Tag `v1.0` on the final commit and push the tag.
-3. The Portal form still needs the launch post: paste the published X post
+1. Tag `v1.0` on the final commit and push the tag. The tag's annotation
+   names the Vercel deployment built from that commit, the contract address
+   and the deploy transaction.
+2. The Portal form still needs the launch post: paste the published X post
    URL into `demo_video_url` and into the links in
    `docs/PORTAL_SUBMISSION.md`. Everything else in that file is filled in and
    measured against the Portal's own limits.
+
+## The last deployment
+
+- Console: <https://groundtruth-oxunify.vercel.app>
+- The project is Git-linked to `unifyWeb3/groundtruth` on `master`, so every
+  push builds a new production deployment. The id of the one built from the
+  tagged commit is in the tag's annotation; the history is in
+  `docs/DEPLOYMENTS.md`.
+- The check that the deployment is the tested one: fetch `/` and the three
+  files under `/assets/`, and compare their SHA-256 with `web/dist/assets/`.
+  They must match byte for byte.
 
 ## Known limitations
 

@@ -72,7 +72,8 @@ simulated GEN: no real funds, no faucet account, no user approval.
 
 Vercel gives every push a new deployment id, so the id of the live one
 rotates. The id of the deployment built from the tagged commit is recorded in
-the `v1.0` tag's annotation.
+the `v1.0` tag's annotation, because a commit cannot contain the id of the
+deployment it is about to produce.
 
 | Deployment | Built from | State |
 | --- | --- | --- |
@@ -83,10 +84,13 @@ the `v1.0` tag's annotation.
 | `dpl_Hz9AgTWAU1GEPN7X39ZHUubQhkKL` | `1815257` - no evidence, no blame | `READY` |
 | `dpl_FQwKLg5ypGc4Fkp9VPdTUUR92bbo` | `b15d437` - the final live run against the final contract | `READY` |
 | `dpl_2CtHcEpybtamKi94vhXE6gngJPcb` | `b15d437` - the same commit, deployed again with the production alias | `READY` |
+| `dpl_5ZecRoYUX6Tgxh9TR52CuXyqFLRF` | `03e0c12` - the documentation and console corrections | `READY` |
 
-The last one is the live deployment. Its build log shows the commit it
-cloned (`b15d437`, branch `master`), `npm ci`, `npm run build`, and the
-contract address the bundle was built for
+The live deployment is the newest production deployment for the project; the
+one built from the tagged commit is named in the tag's annotation.
+
+Each deployment's build log shows the commit it cloned (branch `master`),
+`npm ci`, `npm run build`, and the contract address the bundle was built for
 (`0x41A6b809028d6606df2E2a5CD6e4E4D2f3A55488`). The JavaScript and CSS it
 serves have the same SHA-256 as the ones built and tested locally, so the
 deployed bytes are the tested bytes.
