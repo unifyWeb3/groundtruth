@@ -1,0 +1,75 @@
+{
+  "measuredAt": "2026-12-03T10:19:39.258Z",
+  "network": "studionet",
+  "chainId": 61999,
+  "contract": "0x41A6b809028d6606df2E2a5CD6e4E4D2f3A55488",
+  "method": "Decision times are the chain's own timestamps: created_timestamp to timestamp_awaiting_finalization. The end-to-end wall clock was measured on a transaction that reverts on purpose (run_check for a service that does not exist), which skips the fetch and the model, so it is the floor for the lifecycle; the finality window is that floor minus the revert's own decision time.",
+  "decisionSeconds": {
+    "transactions": 30,
+    "min": 3,
+    "max": 31,
+    "median": 10,
+    "values": [
+      3,
+      4,
+      4,
+      4,
+      4,
+      5,
+      5,
+      6,
+      6,
+      6,
+      7,
+      7,
+      9,
+      9,
+      10,
+      10,
+      10,
+      11,
+      11,
+      11,
+      11,
+      11,
+      11,
+      12,
+      14,
+      15,
+      15,
+      15,
+      17,
+      31
+    ]
+  },
+  "finalityWindowSeconds": 34.1,
+  "endToEndFloorSeconds": 38.1,
+  "endToEndFloorTransaction": "0x22d42b03dac6d8eea65b47c9bcca586d91d069ecf1b2d93134da4d8e30a2ec6f",
+  "endToEndFloorExplorer": "https://explorer-studio.genlayer.com/tx/0x22d42b03dac6d8eea65b47c9bcca586d91d069ecf1b2d93134da4d8e30a2ec6f",
+  "endToEndFloorResult": "FINALIZED / FINISHED_WITH_ERROR",
+  "ledgerRecordsBefore": 18,
+  "ledgerRecordsAfter": 18,
+  "groups": [
+    {
+      "group": "rate-limit",
+      "members": 3,
+      "distinctCallers": 3,
+      "distinctSubmissionSeconds": 1,
+      "accepted": 1,
+      "refused": 2,
+      "callers": [
+        "0x81826E58Df90D1da81a7E07437208563509b71af",
+        "0x7e13aA0BC683D5Aedb3cF666DEDaAA1731528084",
+        "0xc2d3d9F826c811a0aD51A14fa5CfdD09322ef8aB"
+      ],
+      "submissionSeconds": [
+        1796274304
+      ],
+      "transactions": [
+        "0x0f36582c41dce29406d0d32e9b930d76c8154508554087cafb1ab18d8a7c9a69",
+        "0xa6886119607bf44196d209f070f393ae3898c25d702875c5cf88a142e390e03f",
+        "0x5aba7aadd290606b719bf96c9c3ebc7f0bd9e9daa211df91ab5266bf80440c2b"
+      ]
+    }
+  ]
+}
