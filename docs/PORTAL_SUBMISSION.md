@@ -84,7 +84,7 @@ The register lists ten live dependencies, each with its state, uptime, coverage 
 
 Then open "Re-derive these numbers". The console recomputes every published figure from the raw ledger, in your browser, with the same rules the contract uses, and says whether the two agree - so the arithmetic can be checked instead of trusted.
 
-To write, connect an EIP-1193 wallet and switch it to GenLayer Studionet (61999). A check takes 45-90 seconds: the validators fetch the endpoint themselves and must agree.
+To write, connect an EIP-1193 wallet and switch it to GenLayer Studionet (61999). A check takes about 45-65 seconds: the validators fetch the endpoint themselves and must agree.
 ```
 
 ### Expected result (`expected_result`)

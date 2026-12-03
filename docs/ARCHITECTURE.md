@@ -44,13 +44,14 @@ agreed on.
 
 ## The contract
 
-`contracts/groundtruth.py`, one file, roughly 1,300 lines.
+`contracts/groundtruth.py`, one file, roughly 1,700 lines.
 
 ### Storage
 
 | Slot | Type | Meaning |
 | --- | --- | --- |
-| `services` | `DynArray` | The append-only ledger of check records. |
+| `checks` | `DynArray` | The append-only ledger of check records. |
+| `max_checks_total` | `u256` | The cap on the ledger, set at construction. |
 | `service_count` | `u256` | How many services exist. |
 | `service_name/url/status_url/owner/policy` | `TreeMap` | The set-once registration. |
 | `service_state/fail_streak/breach_count` | `TreeMap` | The SLA state machine. |
@@ -63,7 +64,7 @@ Every read goes through `_read(mapping, key, default)`, because
 "this service has no failures yet" is not an error.
 
 Limits: `MAX_SERVICES_PER_OWNER = 10`, `MAX_SERVICES_TOTAL = 200`,
-`MAX_CHECKS_TOTAL` is set at construction (1,000 in the deployment).
+`max_checks_total` is set at construction (1,000 in the deployment).
 
 ### The policy
 
@@ -119,11 +120,20 @@ windows that are still open. Those are facts:
 | An open **incident**, whatever its own status says (`in_progress` included) | `PROVIDER_FAULT`. The provider is in an incident. |
 | A maintenance window `in_progress` or `verifying` | `PLANNED`. The provider scheduled the work and it is happening. |
 | An incident **and** a maintenance in progress | Nobody is blamed: the feed is ambiguous (`AMBIGUOUS_PROVIDER_STATUS`). |
-| Nothing open, and the indicator is `none` | `PROVIDER_FAULT`. The provider publishes that nothing is wrong, so the failure is unannounced. |
+| Nothing open, and the indicator is anything other than `maintenance` | `PROVIDER_FAULT`. The provider publishes that it is operational, so the failure is unannounced. |
 | The indicator is `maintenance` | `PLANNED`. |
 
 A maintenance that is only *scheduled* for later does not excuse a failure
 that is happening now, and a resolved incident explains nothing.
+
+Two limits of this layer are worth stating plainly. First, the rule reads the
+provider's status document; it does not bind an incident to the failing
+endpoint, because a Statuspage feed does not say which of its components a
+third-party URL belongs to. An open incident anywhere in the feed therefore
+explains any failure of that provider's service. Second, the indicator is
+taken as it is: any value other than `maintenance` counts as "the provider
+publishes that it is operational", including `minor`, `major` and `critical`.
+The contract does not attempt to grade a provider's severity scale.
 
 The model cannot contradict this. If it reaches a different conclusion - and
 `UNVERIFIABLE` counts as a different conclusion - the failure is recorded as
@@ -151,6 +161,13 @@ and unescapes the entities. The same canonical text is used by the leader and
 by the validators, so a quote copied off the visible page is found in their
 copy too. A 173 KB HTML page becomes 22 KB of text and the status line moves
 from character 55,853 to character 4,678.
+
+The offsets in this section were measured once against the live pages on
+2026-12-03, with the same canonicalisation the contract uses. They are a
+record of what the pages looked like that day, not a property of them: the
+pages change, so the numbers move. What does not change is the shape of the
+problem - the deciding part of a status page sits far past the start of the
+document.
 
 The minimum length of a quote is checked **after** the canonicalization, not
 before: eight punctuation marks and one letter normalize to a single
@@ -200,10 +217,13 @@ conclusion* accepts it. Either way, a failure to prove blame never turns a
 measurement into a success, and never counts against the provider's uptime.
 This distinction was learned the hard way: the first live run lost a verified
 HTTP 503 measurement because the model could not cite a conclusion, and the
-validators threw the whole transaction away with it.
+validators threw the whole transaction away with it. The non-corroboration
+path itself is covered by the test suite - no record in the live ledger
+carries that code, because in every live case the model abstained before the
+validators had anything to reject.
 
-**No evidence, no blame.** The four cases in which nobody is blamed are all
-decided before the model is asked anything:
+**No evidence, no blame.** The cases in which nobody is blamed are all
+decided before the model is asked anything, or on its own answer:
 
 | Case | Reason code |
 | --- | --- |
@@ -218,10 +238,15 @@ A feed that answers with an error is refused on purpose: it can still carry a
 stale document, and a stale document is not evidence about the provider's
 present state.
 
-The last two cases are the ones the live run found: the first four are decided
-before the model is asked anything at all, and the last two are decided on the
-model's answer. All of them leave the same thing behind: the failure is
-recorded, nobody is blamed, and it counts against the coverage figure.
+The first four are decided before the model is asked anything at all; the last
+two are decided on the model's answer. The contract also has no-blame paths
+that are decided on the model's own output - `MODEL_UNAVAILABLE`,
+`INVALID_VERDICT`, `QUOTE_MISSING`, `QUOTE_CONTAINS_INSTRUCTIONS`,
+`FEED_CONTAINS_INSTRUCTIONS`, `CONTRADICTED_BY_PROVIDER_STATUS`,
+`AMBIGUOUS_PROVIDER_STATUS`, `ATTRIBUTION_NOT_CORROBORATED`,
+`EVIDENCE_NOT_LOCATED` and `UNATTRIBUTED` - and every one of them leaves the
+same thing behind: the failure is recorded, nobody is blamed, and it counts
+against the coverage figure.
 
 ### The accounting
 
@@ -255,9 +280,16 @@ string (`monthly_fee_wei_str`, `credit_amount_wei_str`). A JSON number is an
 IEEE-754 double in every reader, so a fee above 2^53 wei would not survive
 the trip. The console does the arithmetic with `BigInt`.
 
-The ledger is shared, so one service cannot take all of it: a service may hold
-at most `max(10, max_checks_total // 10)` records. The rate limit and the
+The ledger is shared, so one *service* cannot take all of it: a service may
+hold at most `max(10, max_checks_total // 10)` records. The rate limit and the
 transaction fee bound how fast the ledger can be spent.
+
+**Known limitation: the cap is terminal, not graceful.** There is no eviction
+and no rotation, so once the ledger is full, `run_check` reverts for every
+service and for every caller, and no service can be measured again. One
+*owner* may register ten services and take all of it; the only cost to an
+attacker is the transaction fee. A registry that is meant to stay open
+forever needs a rotating or evictable ledger, and this one does not have one.
 
 ### The getters
 

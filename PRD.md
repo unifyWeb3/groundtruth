@@ -69,7 +69,7 @@ read.
    Validators must agree on the derived status (equivalence principle). The raw body is never
    compared; only the derived status and a stable reason code are.
 4. **Nondeterministic phase 2 — the attribution (only when the status is `DOWN`).** This runs in
-   two layers, and the second one is what makes it safe to publish.
+   three layers, and the second and third are what make it safe to publish.
 
    **No evidence, no blame.** A service with no incident feed configured, a feed that cannot be
    fetched, a feed that answers with an error, and a feed the validators cannot read: none of these
@@ -85,8 +85,15 @@ read.
    | An open **incident** (whatever its own status) | `PROVIDER_FAULT` — the provider is in an incident. |
    | A maintenance window **in progress** | `PLANNED` — the work was announced and is happening. |
    | An incident *and* a maintenance in progress | nobody is blamed — the feed is ambiguous (`AMBIGUOUS_PROVIDER_STATUS`). |
-   | Nothing, and the indicator says everything is fine | `PROVIDER_FAULT` — the failure is unannounced. |
+   | Nothing open, and the indicator is anything other than `maintenance` | `PROVIDER_FAULT` — the provider publishes that it is operational, so the failure is unannounced. |
    | The indicator says `maintenance` | `PLANNED`. |
+
+   The rule reads the provider's status document; it does not bind an incident to the failing
+   endpoint, because a Statuspage feed does not say which of its components a third-party URL
+   belongs to. An open incident anywhere in that provider's feed therefore explains any failure of
+   that provider's service. The indicator is taken as it is: any value other than `maintenance`
+   counts as "the provider publishes that it is operational", including `minor`, `major` and
+   `critical`.
 
    The model cannot contradict this. If it reaches a different conclusion — including
    `UNVERIFIABLE` — the failure is recorded **without blame** with the reason code
@@ -111,7 +118,9 @@ read.
    shown the visible words, not the markup: in GitHub's status page the current status sits 55,853
    characters into the raw HTML and 4,678 characters into the canonicalised text. A 173 KB page
    becomes 22 KB. The leader and the validators use the same canonical text, so a quote copied off
-   the visible page is found in their copy too.
+   the visible page is found in their copy too. The offsets were measured once against the live
+   pages on 2026-12-03; the pages change, so the numbers move, but the deciding part of a status
+   page stays far past the start of the document.
 
    **The model is shown the evidence, wherever it sits in the feed.** A status feed is tens of
    kilobytes and the fields that decide the case sit at the end of it. In Postman's `summary.json`
@@ -132,8 +141,9 @@ read.
    so nobody is blamed (`FEED_CONTAINS_INSTRUCTIONS`). On a structured feed the direction is decided
    by the provider's own fields, so an injected sentence cannot change the verdict.
 
-   **The evidence has to be about the present.** A quote is evidence for a claim about *now*, so a quote
-   about another day is not evidence for this one. The contract reads the dates out of the feed, finds
+   **Layer 3 — the receipt has to be about the present.** A quote is evidence for a claim about
+   *now*, so a quote about another day is not evidence for this one. The contract reads the dates
+   out of the feed, finds
    the one that belongs to the entry the quote comes from, and refuses a verdict whose receipt is older
    than a week (`STALE_EVIDENCE`). A date in the future is refused too (`EVIDENCE_NOT_CURRENT`): a plan
    does not explain a failure that is happening now, which is the rule the structured path already
@@ -147,14 +157,18 @@ read.
    (`ATTRIBUTION_NOT_CORROBORATED`), so the measurement every validator agreed on survives. A
    validator that cannot confirm an *absence of a conclusion* accepts it. Either way, a failure to
    prove blame never turns a measurement into a success, and never counts against the provider's
-   uptime.
-5. The contract records a check: `{id, service_id, timestamp, status, attribution, reason_code,
-   quote, incident_id, source_url, caller, state, evidence_digest}` and updates the counters, the
+   uptime. This path is covered by the test suite; the live run did not reach it, because the model
+   abstained in every case where it could have.
+5. The contract records a check: `{id, service_id, ts, status, attribution, reason, quote,
+   incident_id, source_url, caller, state, digest}` and updates the counters, the
    warning/breach state machine, the measured uptime and the credit entitlement.
 
-   The ledger is shared by every service, so one service cannot take all of it: a service may hold
-   at most a tenth of `max_checks_total` records. The caller pays the transaction fee for every
-   check, and the per-service rate limit bounds how fast the ledger can be spent.
+   The ledger is shared by every service, so one *service* cannot take all of it: a service may
+   hold at most a tenth of `max_checks_total` records. The caller pays the transaction fee for
+   every check, and the per-service rate limit bounds how fast the ledger can be spent. The cap
+   is terminal, though - once the ledger is full, no service can be measured again - and one
+   owner may register 10 services and take all of it. The only cost to an attacker is the
+   transaction fee.
 
 ### Flow C — Read the truth (anyone, no wallet)
 
@@ -215,8 +229,11 @@ Unknown fields are rejected rather than ignored, so a typo cannot be silently ac
 * `credit_bps = min(max_credit_bps, shortfall_bps * credit_bps_per_point // 100)`.
 * `credit_amount_wei = monthly_fee_wei * credit_bps // 10000`.
 * A verdict is published only when `billable >= min_checks` and `coverage_bps >= min_coverage_bps`;
-  otherwise the service state is `UNKNOWN` and the published credit is `0` (**fail-closed**:
-  missing evidence is never reported as success).
+  otherwise the verdict is `INSUFFICIENT_EVIDENCE` and the published credit is `0` (**fail-closed**:
+  missing evidence is never reported as success). The SLA state is a separate thing: it keeps
+  whatever the last check set, so a failure that could not be attributed leaves the service in
+  `WARNING`, and `UNKNOWN` means no check has ever run. `get_health` returns the state machine
+  value, not a coverage flag.
 
 `min_checks` counts **conclusive** checks only. A check that could not be reached, and a failure
 that could not be attributed, is not a measurement of the service: it counts against coverage, and
@@ -236,6 +253,11 @@ reader, so a fee above 2^53 wei would not survive the trip. The console does the
 `DOWN` + unattributed (`UNVERIFIABLE`) → `WARNING`, streak unchanged, counted as inconclusive.
 `UNVERIFIABLE` check (fetch failed) → state untouched, counted as inconclusive.
 
+The published state is the classification of the **latest** check, not a latch: an unattributed
+failure after a breach returns the service to `WARNING`, while `breach_count` and the published
+credit are unchanged. A protocol that wants "has this service ever breached" has to read
+`breach_count`; `get_health` answers "where is it now".
+
 A failure that could not be attributed is **not** counted against the provider's uptime: it counts
 against *coverage*, which is the separate figure that says how conclusive the measurements are.
 Counting "we could not find out" as "the provider failed" would be the same lie in a different
@@ -254,26 +276,29 @@ direction.
 | **The model reaches a conclusion nobody can cite.** | The verdict is dropped to unattributed and the *measurement is kept*: it counts against coverage, not against the provider's uptime. Discarding a verified HTTP 503 because no blame could be proven would lose a fact every validator agreed on. |
 | **A single validator lies.** | Equivalence principle: every validator independently fetches and derives its own status; a lying validator disagrees and the round fails. |
 | **Griefing a third party's API** (someone pokes the contract in a loop). | Per-service `min_interval_seconds` enforced onchain; one check per service per interval, whatever the caller. The caller pays the transaction fee; the contract holds no funds. |
-| **Filling contract storage.** | Hard cap on the number of checks (`max_checks_total`, default 1000); further checks revert with a clear reason instead of degrading silently. |
+| **Filling contract storage.** | Hard cap on the number of checks (`max_checks_total`, default 1000); further checks revert with a clear reason. **Known limitation:** the cap is terminal, not graceful - once the ledger is full, no service can be measured again. One *service* cannot take it all, because a service may hold at most `max(10, max_checks_total // 10)` records, but one *owner* may register 10 services and take all of it. The only cost to an attacker is the transaction fee. A registry that is meant to stay open forever needs a rotating or evictable ledger; this one is not that. |
 | **Owner rugs the policy** (registers a lax target, then claims compliance). | The policy is immutable after registration; changing it means registering a new service, and the ledger keeps both histories. Documented in the app. |
 | **Registry spam** (one address registers hundreds of services). | `MAX_SERVICES_PER_OWNER` (10) and `MAX_SERVICES_TOTAL` (200) caps, enforced onchain. |
 | **Front-running / racing checks.** | The rate limit serialises checks per service; the second call in the same interval reverts rather than double-counting. |
-| **Stale evidence presented as current.** | Every record carries its timestamp and the app shows the age of the newest check; `get_health` returns `UNKNOWN` while coverage is insufficient. |
+| **Stale evidence presented as current.** | Every record carries its timestamp and the app shows the age of the newest check; `get_health` returns the SLA state machine value, not a coverage flag, so a service whose coverage is short is `WARNING` if its last failure could not be attributed and `UNKNOWN` only while no check has run. |
 | **Injection via the service URL itself** (a URL that returns hostile content). | Same fencing as the status feed; URLs are restricted to `https://`, length-bounded, and the body is only ever used as data. |
 | **The contract being used to move money.** | The contract has no payable methods, holds no balance, and cannot transfer value. It publishes a *number*; settlement is somebody else's contract. |
 
 ## 6. Frontend (Groundtruth Console)
 
 * **Stack:** Vite + React + TypeScript, `genlayer-js` for reads and writes, no backend.
-* **Views:** Register (service + policy), Services (list with state, uptime, coverage, credit),
-  Service detail (policy, state machine, check ledger, receipt export), Check runner (transaction
-  lifecycle), Watch mode (`?watch=<service_id>` — read-only, no wallet), Sample states (labelled
-  fixtures, never presented as live), About/methodology (what a verdict does and does not mean).
+* **Views:** Service register (every registered dependency with its state, uptime, coverage and
+  credit), Register a dependency (the policy form, which shows the transaction lifecycle for the
+  write it performs), Service detail (policy, state machine, check ledger, and the browser-side
+  re-derivation), How a verdict is reached (the method and its limits), Sample measurements
+  (labelled fixtures, never presented as live), and a read-only watch mode
+  (`?watch=<service_id>` — no wallet).
 * **Transaction lifecycle:** connect → sign → `submitted` → `accepted` (leader proposal) →
   `decided` → `finalized`, with explicit `failed` (execution error) and `rejected` (consensus not
   reached) states, a retry action that re-submits the same call, and the transaction hash linked to
   the explorer. The console never reports success from a submission alone: it reads the finalized
-  state back and compares it with the expected effect.
+  state back and compares it with the expected effect. v1 shows the lifecycle for the registration
+  write; running a check from the console is not in v1.
 * **Read-only by default:** every view works without a wallet. A wallet is needed only to write.
 * **Honest states:** "no checks yet", "coverage insufficient", "endpoint unreachable", "no consensus"
   are all first-class, not hidden behind a green badge.
@@ -305,4 +330,4 @@ A submission is complete when all of the following are true and checkable:
 4. `node scripts/check-live.mjs` re-derives the published numbers from the public RPC and exits 0.
 5. The console is deployed on Vercel, the deployment is READY, and the live app reads the deployed
    contract (proven by an unauthenticated fetch of the live page and a live read of contract state).
-6. `docs/JUDGES.md` gives a 10-minute path that a judge can follow with no keys.
+6. `docs/JUDGES.md` gives a reading path that a judge can follow with no keys.

@@ -47,7 +47,8 @@ export default function MethodView() {
           <h2>4. Attribute</h2>
           <p>
             A failure is a question for the provider: was this their fault, or work they announced
-            in advance? The contract answers it in two layers.
+            in advance? The contract answers it in three layers, and the validators check all of
+            them.
           </p>
           <ul>
             <li>
@@ -64,11 +65,22 @@ export default function MethodView() {
               copy. A quote that is not really there is rejected, so a leader cannot assert evidence
               it does not have.
             </li>
+            <li>
+              <strong>The date.</strong> A quote is evidence for a claim about now, so the contract
+              dates the receipt it accepts and refuses one that is about another day, or about a
+              plan for later. The rule refutes staleness rather than proving currency: a feed that
+              dates nothing is not shown to be stale.
+            </li>
           </ul>
           <p>
             The model reads the feed and supplies the verdict, the reason code, the incident
             reference and the quote. The feed is passed to it as fenced, untrusted data, with an
             explicit instruction to ignore anything in it that looks like an instruction.
+          </p>
+          <p>
+            If blame cannot be proven, the failure is still recorded - with no blame - and it counts
+            against coverage rather than against the provider&apos;s uptime. The measurement is never
+            thrown away.
           </p>
 
           <h2>5. Account</h2>
@@ -88,8 +100,9 @@ export default function MethodView() {
               outstanding.
             </li>
             <li>
-              <strong>WARNING</strong> - a failure or an unverifiable result was seen, but the SLA
-              has not been breached yet.
+              <strong>WARNING</strong> - a failure was seen but not blamed: either a provider fault
+              that has not yet reached the confirmation threshold, or a failure whose attribution
+              could not be proven.
             </li>
             <li>
               <strong>BREACHED</strong> - consecutive provider faults reached the policy&apos;s

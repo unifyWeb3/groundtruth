@@ -67,7 +67,7 @@ So the contract uses three layers, and the validators check all of them:
   (`EVIDENCE_NOT_CURRENT`). A feed that dates nothing is not shown to be
   stale: the rule refutes staleness rather than proving currency.
 
-The live run shows both working. Ledger record #5 reads Postman's status API,
+The live run shows the first two layers working. Ledger record #5 reads Postman's status API,
 which publishes `{"indicator": "none", "description": "All Systems
 Operational"}` while Postman Echo answers 503. The recorded verdict is
 `PROVIDER_FAULT`, and the quote is `All Systems Operational` - the provider's
@@ -95,8 +95,8 @@ without blame and without a receipt, and the reason each one carries says
 the same thing in the model's own words: `NO_COVERING_INCIDENT`,
 `NO_MATCHING_INCIDENT`, `NO_APPLICABLE_STATUS`, `NO_CURRENT_SERVICE_STATUS`.
 Record #13 pairs the endpoint with a feed that answers differently on every
-request, so the validators cannot corroborate a quote that was copied out of
-a page that has already moved: again no blame, no receipt.
+request: the model read it, could not conclude anything from it (`NO_INFO`),
+and the failure was recorded without blame and without a receipt.
 
 Behind those five sits the rule that makes them safe whatever the model does.
 The contract dates the receipt it accepts, so a sentence from another day
@@ -104,6 +104,12 @@ cannot be published as the explanation for a failure today. It is covered by
 the test suite rather than by this run, and the distinction is stated rather
 than glossed over: in this run the model abstained on its own, and the
 contract's freshness rule was the backstop that did not have to fire.
+
+The same honesty applies to one more path, and it is set out in §2b: when the
+validators cannot corroborate a conclusion the model reached, the contract
+records the failure without blame
+(`ATTRIBUTION_NOT_CORROBORATED`), so the measurement survives. That path was
+not exercised by this run either.
 
 And the case where the endpoint is simply not there: record #12 points the
 contract at an unresolvable host. The status is `UNVERIFIABLE`, the reason is
@@ -134,6 +140,17 @@ The same honesty applies to `PLANNED`: no provider had an active maintenance
 window during the run, so a `PLANNED` verdict could not be produced
 truthfully today. That path is covered by the test suite and the console
 lists it among the sample measurements.
+
+And the validator non-corroboration path - the one where the validators
+reject a conclusion the model reached, and the contract records the failure
+without blame - was not reached either. No record in the ledger carries
+`ATTRIBUTION_NOT_CORROBORATED`, because in every case here the model
+abstained before the validators had anything to reject. It is covered by the
+test suite.
+
+So three paths rest on the test suite rather than on this run: the freshness
+rule, `PLANNED`, and the validator non-corroboration path. All three are
+named here rather than left to be discovered.
 
 ## 3. The tests are the argument
 
@@ -203,7 +220,9 @@ npm run build    # the console's production build
 npm run verify   # all three
 ```
 
-There is a CI workflow that runs exactly those. The contract compiles against
+There is a CI workflow that runs those, and two more steps: the contract is
+compiled against the live GenVM runner, and the whole published state is
+re-derived from the public RPC. The contract compiles against
 the live GenVM runner before every deployment, which is how a silent
 `invalid_contract runner malformed` failure was found and then made
 impossible to miss again.

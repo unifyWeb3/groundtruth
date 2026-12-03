@@ -58,7 +58,7 @@ generator, and the shared client helpers.
 **Done.** React 19, Vite 7, TypeScript. No router library, no component
 library, no charting library.
 
-Four screens: the service register, one service in full, the registration
+Five screens: the service register, one service in full, the registration
 form, the method explainer, and the labelled sample measurements. Reads need
 no wallet; writes drive `window.ethereum` directly, because `genlayer-js`
 exports no wallet helper.
@@ -72,7 +72,12 @@ the accounting to the contract's rules.
 **Done.** Ten services registered against the deployed contract, checks run
 against real public endpoints, and the rate limit demonstrated.
 
-The live run covers every path the contract has:
+The live run covers every attribution path except three, which are covered by
+the test suite and named in `docs/JUDGES.md` §2b: `PLANNED` (no provider had
+an active maintenance window), the freshness rule (the model abstained on the
+archive every time, so the rule never had to fire), and the validator
+non-corroboration path (the model abstained before the validators had
+anything to reject, so no record carries `ATTRIBUTION_NOT_CORROBORATED`).
 
 | Service | What it exercises | Outcome |
 | --- | --- | --- |
@@ -83,9 +88,9 @@ The live run covers every path the contract has:
 | Postman Echo 503, no feed | No evidence, so no blame | `DOWN UNVERIFIABLE`, no receipt |
 | Postman Echo 503, a feed that answers with an error | A broken feed is not evidence | `DOWN UNVERIFIABLE`, no receipt |
 | Postman Echo 503, Postman's status page | The model reads the page and cites it | `DOWN PROVIDER_FAULT`, quote "All Systems Operational", warning then breach, credit 3000 bps |
-| Postman Echo 503, Postman's incident history | The archive: real sentences about another day | `DOWN UNVERIFIABLE`, no receipt |
+| Postman Echo 503, Postman's incident history | The archive: real sentences about another day | `DOWN UNVERIFIABLE`, no receipt, five times |
 | An `.invalid` host | The unreachable path | `UNVERIFIABLE` |
-| Postman Echo 503, a feed that changes per request | The validators cannot corroborate a page that moved | `DOWN UNVERIFIABLE`, no receipt |
+| Postman Echo 503, a feed that changes per request | The model could not conclude anything from a page that moved | `DOWN UNVERIFIABLE`, no receipt |
 
 The failing endpoint is Postman Echo, which is Postman's own public service,
 and the feed paired with it is Postman's own status page. That matters: the
@@ -121,7 +126,7 @@ What was checked, and how:
 | --- | --- | --- |
 | The published numbers match an independent re-derivation | `node scripts/check-live.mjs` | exits 0 |
 | The deployed console works in a browser | `python3 scripts/check_live_site.py` | no console errors, no page errors |
-| The console's own re-derivation agrees with the contract | `python3 scripts/check_live_site.py --derive` | every quantity matches |
+| The console's own re-derivation agrees with the contract | `python3 scripts/check_live_site.py --derive` | the quantities shown for that service match |
 | The deployment serves the tested bytes | SHA-256 of the live JS and CSS against the local build | identical |
 | The submission fits | `python3 scripts/check_submission.py` | exits 0 |
 

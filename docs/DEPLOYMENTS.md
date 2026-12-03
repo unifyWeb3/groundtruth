@@ -66,18 +66,30 @@ simulated GEN: no real funds, no faucet account, no user approval.
 | Production URL | <https://groundtruth-oxunify.vercel.app> |
 | Project | `groundtruth` in the `oxunify` team, linked to `unifyWeb3/groundtruth` on GitHub |
 | Built from | the commit the `v1.0` tag points at, on `master` |
-| Deployment | see the history below |
+| Deployment | see the history below; the tagged build's id is in the tag annotation |
 
 ### Production deployment history
 
 Vercel gives every push a new deployment id, so the id of the live one
 rotates. The id of the deployment built from the tagged commit is recorded in
-the `v1.0` tag's annotation and in the project README.
+the `v1.0` tag's annotation.
 
 | Deployment | Built from | State |
 | --- | --- | --- |
 | `dpl_76SkhqEovHoK7Tm5vQhZAGJtZHGT` | `1b1f950` - the first push | `READY` |
-| `dpl_6WQU8vaihxiYX1hKVrt5HFhgzei1` | `5ebde97` - the submission text and the benchmark correction | `READY` |
+| `dpl_6zaQ7DkCEqFPWFFH88oVuJ1JnTeP` | `5ebde97` - the submission text and the benchmark correction | `READY` |
+| `dpl_6WQU8vaihxiYX1hKVrt5HFhgzei1` | `5ebde97` - the same commit, built again | `READY` |
+| `dpl_4sZQkty4wyt214SwmYYwPU2xowhQ` | `0124663` - the model is shown the deciding fields | `READY` |
+| `dpl_Hz9AgTWAU1GEPN7X39ZHUubQhkKL` | `1815257` - no evidence, no blame | `READY` |
+| `dpl_FQwKLg5ypGc4Fkp9VPdTUUR92bbo` | `b15d437` - the final live run against the final contract | `READY` |
+| `dpl_2CtHcEpybtamKi94vhXE6gngJPcb` | `b15d437` - the same commit, deployed again with the production alias | `READY` |
+
+The last one is the live deployment. Its build log shows the commit it
+cloned (`b15d437`, branch `master`), `npm ci`, `npm run build`, and the
+contract address the bundle was built for
+(`0x41A6b809028d6606df2E2a5CD6e4E4D2f3A55488`). The JavaScript and CSS it
+serves have the same SHA-256 as the ones built and tested locally, so the
+deployed bytes are the tested bytes.
 
 The console is a static single-page app. It reads the contract over the
 public RPC from the browser, so there is no backend to deploy, no API key in

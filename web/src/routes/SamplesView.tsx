@@ -58,31 +58,31 @@ const FIXTURES: Fixture[] = [
   },
   {
     title: "A failing endpoint with no incident feed",
-    endpoint: "https://httpbin.org/status/503",
+    endpoint: "https://postman-echo.com/status/503",
     expectedStatus: "200",
     status: "DOWN",
-    state: 3,
-    attribution: "PROVIDER_FAULT",
+    state: 2,
+    attribution: "UNVERIFIABLE",
     because:
-      "The endpoint answered 503 and the policy says a healthy answer is 200. No incident feed was configured, so there is nothing that could excuse the failure.",
+      "The endpoint answered 503 and the policy says a healthy answer is 200. No incident feed was configured, so there was no evidence to blame anybody with. The failure is recorded, nobody is blamed, and it counts against coverage.",
     teaches:
-      "Two consecutive provider faults breach the service. The first one only warns.",
+      "No evidence, no blame. The measurement survives; the credit does not.",
   },
   {
     title: "A failing endpoint next to a machine-readable status feed",
-    endpoint: "https://httpbin.org/status/503",
+    endpoint: "https://postman-echo.com/status/503",
     expectedStatus: "200",
     status: "DOWN",
     state: 2,
     attribution: "PROVIDER_FAULT",
     because:
-      "The endpoint answered 503 while the provider's own status page published that everything was operational. The provider's status line is the evidence, and the validators check it in their own copy of the page.",
+      "The endpoint answered 503 while the provider's own machine-readable status published that everything was operational. The provider's status line is the evidence, and the validators check it in their own copy of the feed.",
     teaches:
-      "The provider's own machine-readable status decides the direction of the verdict. The model cannot contradict it.",
+      "The provider's own machine-readable status decides the direction of the verdict. The model cannot contradict it. Two consecutive faults breach the service; the first one only warns.",
   },
   {
     title: "A failing endpoint next to a status page only a reader can judge",
-    endpoint: "https://httpbin.org/status/503",
+    endpoint: "https://postman-echo.com/status/503",
     expectedStatus: "200",
     status: "DOWN",
     state: 2,
@@ -105,16 +105,16 @@ const FIXTURES: Fixture[] = [
       "An unreachable dependency lowers coverage. It never counts against the provider's uptime.",
   },
   {
-    title: "A failure nobody can be blamed for",
-    endpoint: "https://httpbin.org/status/503",
+    title: "A failure whose evidence is about another day",
+    endpoint: "https://postman-echo.com/status/503",
     expectedStatus: "200",
     status: "DOWN",
     state: 2,
     attribution: "UNVERIFIABLE",
     because:
-      "The endpoint failed, but no evidence in the feed could be cited for a conclusion, so no blame was recorded. The failure is still in the ledger.",
+      "The endpoint failed and the feed was full of real sentences about real events, but none of them was about now. The contract dates the receipt it accepts, so a sentence from another day cannot be published as the explanation, and the failure is recorded without blame.",
     teaches:
-      "An attribution that cannot be proven does not throw the measurement away. It is recorded without blame, and it counts against coverage.",
+      "A quote proves that a sentence exists; it does not by itself prove that the sentence is about now.",
   },
   {
     title: "Planned maintenance",

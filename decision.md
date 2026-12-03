@@ -36,7 +36,7 @@ real trust problem, GenLayer centrality, live data, engineering depth and a real
 * **The trust problem is concrete and recurring.** Every web3 protocol depends on infrastructure it does not control (RPC endpoints, indexers, price oracles, sequencer APIs, bridges). When one of them degrades, the honest answer ("was the provider actually down, or were we?") decides whether a protocol pauses deposits, pays a service credit, or files an incident. Today that answer comes from a self-reported status page or a single monitoring vendor's private dashboard, both of which the party being judged controls.
 * **GenLayer is genuinely central.** Groundtruth's verdict is produced by validators independently fetching the live endpoint (and, on failure, the provider's incident page) and agreeing on a *derived* status — plus an LLM classification of whether the published incident covers the failing check. That is exactly the operation a deterministic contract cannot perform and a single monitor cannot be trusted to perform.
 * **Live data all the way down.** The check reads the real endpoint at check time. The attribution reads the provider's real incident publication. The history is a chain of real observations with real timestamps.
-* **It is protocol-native.** The contract publishes machine-readable state (`service_state`, `last_check`, `credit_due`, `coverage`) so another contract can gate on it. No money moves in this contract: the credit is an *entitlement record*, not an escrow.
+* **It is protocol-native.** The contract publishes machine-readable state (`service_state`, `service_last_check_at`, `credit_bps` / `credit_amount_wei`, `coverage_bps`) so another contract can gate on it. No money moves in this contract: the credit is an *entitlement record*, not an escrow.
 * **Differentiated.** The closest Explorer projects check *page content* (`ChangeProof`, `PageWatch`, `Palimpsest`), check *DNS* (`ZoneSwitch`), verify *weather forecasts* (`Field Index`), or settle *parametric weather claims* (`RainSettle`, `PadiGuard`). None of them run a distributed probe over a service dependency, keep a coverage-aware measurement history, attribute a failure to a published incident, and publish an SLA credit that other contracts can read. Candidate #3 (Incident Court) is the nearest neighbour, but on its own it is a one-shot verdict with no measurement history, no coverage rule and no consumable service state — it is folded into Groundtruth as one stage rather than shipped alone.
 * **Buildable.** One contract, one web app, one verification script. The risky parts (deploy, web fetch, LLM, equivalence principle, transaction lifecycle on hosted Studio) were all proven live before the decision was locked — see `research.md` §7.
 
@@ -56,11 +56,12 @@ depends on* are actually behaving as their owner claims. Anyone can poke a regis
 independent validators fetch the service's live endpoint themselves and agree on a derived
 status (`UP` / `DOWN` / `UNVERIFIABLE`). When a check fails, the contract fetches the provider's
 published incident feed and decides whether the failure is `PROVIDER_FAULT`, `PLANNED` or
-`UNVERIFIABLE`. The decision is made in two layers: the provider's own machine-readable status
-decides the *direction*, and a quote the validators find in their own copy of the page binds it to
-the evidence; a failure to prove blame is recorded without blame rather than discarded. The
-contract keeps a coverage-aware measurement history, warns before it condemns (a failing check
-first raises a warning and only becomes a breach after confirmation), computes the SLA service-credit
+`UNVERIFIABLE`. The decision is made in three layers: the provider's own machine-readable status
+decides the *direction*, a quote the validators find in their own copy of the page binds it to
+the evidence, and the receipt has to be about the present; a failure to prove blame is recorded
+without blame rather than discarded. The contract keeps a coverage-aware measurement history,
+warns before it condemns (a failing check first raises a warning and only becomes a breach after
+confirmation), computes the SLA service-credit
 entitlement in plain code, and publishes all of it as state other contracts can read. No funds are
 held by the contract and nothing is arbitrated; the contract is a *published measurement with
 receipts*.
@@ -127,7 +128,7 @@ The final run pairs Postman Echo - Postman's own public service - with Postman's
 |---|---|
 | Live endpoints are flaky → false DOWN verdicts | A check whose fetch fails for every validator is `UNVERIFIABLE`, never `DOWN`; `UNVERIFIABLE` never counts as a pass and never counts against the provider's SLA. |
 | Validators disagree on the measurement | The transaction ends undetermined and **nothing is written**: no partial state, no false pass. |
-| Validators disagree on the attribution | The contract catches it and records the failure **without blame** (`ATTRIBUTION_NOT_CORROBORATED`). The measurement is kept. |
+| Validators disagree on the attribution | The contract catches it and records the failure **without blame** (`ATTRIBUTION_NOT_CORROBORATED`). The measurement is kept. Covered by the test suite; the live run did not reach this path, because the model abstained in every case where it could have. |
 | The model cannot cite a conclusion | The verdict is dropped to unattributed and the **measurement is kept**. It counts against coverage, not against the provider's uptime. This was learned from a live run that lost a verified HTTP 503 measurement. |
 | The model contradicts the provider's own machine-readable status | The contradiction is recorded as `CONTRADICTED_BY_PROVIDER_STATUS` with no blame. Neither side's claim is published. |
 | There is no feed, or the feed cannot be read | The failure is recorded **without blame** (`NO_STATUS_FEED`, `STATUS_FEED_UNAVAILABLE`, `STATUS_FEED_HTTP_<code>`, `STATUS_FEED_EMPTY`). Nobody is blamed without evidence, and the measurement survives. |

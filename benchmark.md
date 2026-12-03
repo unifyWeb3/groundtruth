@@ -17,8 +17,12 @@ multiplier of **20.0**. A project is scored on four sections, each 0-5:
 
 The points are `round(50 * (fit / 5) * ((2*cq + 2*eng + ux) / 25))`, plus
 `2 * |extras|`, where the extras are a live deployment, a demo video and a
-public post. With the 20x multiplier, a project that scores 50/50 before
-extras and has all three extras is worth 4,000 points.
+public post. The contribution type carries a multiplier of **20.0** and a
+`max_points` of **200**: that is the category's ceiling, 200 x 20 = **4,000
+points** at the top and 20 at the bottom. The base expression above is what
+the Portal's bundle records for the section scores - 50 raw points for a
+perfect score, 56 with all three extras - and the ceiling is a separate cap in
+the same configuration, so this document does not derive one from the other.
 
 There are four automatic rejection gates, and they are the real constraints on
 what counts as a project:
@@ -177,13 +181,15 @@ state machine. "Evidence Time Machine" became the append-only ledger.
 
 ## 7. A second correction, after the build
 
-The product did not change; three of its mechanisms did, each because the live
-network showed the first design was wrong in a way the tests could not show.
-They are recorded in `decision.md` §5a and in `PRD.md` §3:
+The product did not change; the first three of its mechanisms did, each
+because the live network showed the first design was wrong in a way the
+tests could not show. Three further corrections followed, one per live run
+(§8, §9 and §10). The full list is recorded in `decision.md` §5a and in
+`PRD.md` §3:
 
 1. `expected_status` became a policy field, because "not 2xx" would have
    called every honest API that answers 404 broken.
-2. The attribution became two layers, because the live model read the status
+2. The attribution became layered, because the live model read the status
    page differently from the provider's own machine-readable status and the
    validators disagreed - the transaction ended undetermined and nothing was
    recorded.
@@ -225,7 +231,29 @@ and loses the measurement; Groundtruth fails closed on **blame** and keeps the
 measurement. A reader can tell "the provider was down" apart from "we could
 not find out", and neither is dressed up as the other.
 
-## 9. A fourth correction, after the fourth live run
+## 9. A correction after the third live run
+
+The third live run produced a verdict the design did not want:
+`CONTRADICTED_BY_PROVIDER_STATUS`, and the blame withheld. The cause was a
+bug the tests could not see. A status feed is tens of kilobytes, and the
+fields that decide the case sit at the end of it - in Postman's
+`summary.json` the status line is at character 14,344 of 14,370 - while the
+contract handed the model the first 12,000 characters of the page. The model
+was asked to judge a document whose status it had never been shown.
+
+So the contract now hands the model the fields that decide the case, in the
+document's own shape: the overall status, the open incidents, the open
+maintenance windows, the components that are not operational. On a long
+unstructured page the sentences that look like a status statement are put in
+front of the excerpt. This is presentation only - the verdict still has to
+stand on a quote that is really in the page, and the validators check the
+quote in their own copy of the whole page.
+
+Against the field, this is the same discipline as the other corrections:
+what the model is shown is a presentation choice, and everything it says is
+still checked by things that are not the model.
+
+## 10. A correction after the fourth live run
 
 The fourth live run found the subtlest hole of all, and the one that is worth
 naming in a benchmark rather than a footnote. The model was pointed at the

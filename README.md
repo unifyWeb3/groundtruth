@@ -2,8 +2,8 @@
 
 **Service truth with receipts.** A GenLayer Intelligent Contract that measures
 whether the services your protocol depends on actually behave as their owners
-claim - and, when they do not, decides whether it is the provider's fault or
-work they announced in advance.
+claim - and, when they do not, decides whether the provider's own status
+fields announce an incident, or announce work they did in advance.
 
 The hard part of that question is a *reading* problem: the answer is on the
 provider's status page, written in prose, and a model has to read it. A model
@@ -149,9 +149,11 @@ against the chain.
 | `web/` | The console: React, Vite, TypeScript, no UI libraries. |
 | `scripts/` | Deploy, demo, lint, check-live, the transaction table generator. |
 | `scripts/live-extra-checks.mjs` | Runs more live checks against a registered service and folds them into the evidence. |
+| `scripts/measure-timing.mjs` | Measures the transaction timings from the chain and adds the sender and the timestamps to every recorded transaction. |
 | `scripts/check_live_site.py` | Opens the deployed console in a real browser and checks it against the live contract. |
 | `scripts/check_submission.py` | Measures the Portal submission text against the Portal's own limits. |
 | `evidence/live-runs.json` | The recorded live run: transactions, ledger, services. |
+| `evidence/timings.json` | What the timings came out as, and how they were measured. |
 | `docs/JUDGES.md` | Five things to look at, and what each one shows. |
 | `docs/ARCHITECTURE.md` | How the contract works, in detail. |
 | `docs/TX_HASHES.md` | Every transaction, generated from the evidence. |
@@ -189,3 +191,14 @@ brief is kept in the project notes.
   machine-readable status.
 - No provider had an active maintenance window during the live run, so the
   `PLANNED` path is covered by the test suite and not by the live evidence.
+- The freshness rule (`STALE_EVIDENCE` / `EVIDENCE_NOT_CURRENT`) is covered
+  by the test suite and not by the live run: in the run the model abstained on
+  the provider's incident archive five times out of five, so the rule never
+  had to fire.
+- The validator non-corroboration path (`ATTRIBUTION_NOT_CORROBORATED`) was
+  not exercised by the live run either - no record carries that code. It is
+  covered by the test suite.
+- The ledger cap is terminal, not graceful: once the ledger is full, no
+  service can be measured again. One *service* cannot take it all, but one
+  owner may register ten services and take all of it. The only cost to an
+  attacker is the transaction fee.

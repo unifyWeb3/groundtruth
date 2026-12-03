@@ -164,17 +164,24 @@ export interface PipelineStep {
   detail: string;
 }
 
+// The reason codes the contract can produce, in the contract's own vocabulary.
+// The contract is the source of truth for this list: a code that the contract
+// cannot emit does not belong here, and a code it can emit must not be left
+// without a label. `describeReason` falls back to the raw code for anything
+// it does not know, so an unknown code is visible rather than hidden.
 const REASON_LABELS: Record<string, string> = {
   OK: "the endpoint answered as claimed",
   FETCH_FAILED: "the endpoint could not be reached at all",
   RESPONSE_UNREADABLE: "the response could not be read",
+  MARKER_MISSING: "the response did not contain the marker the policy requires",
+  JSON_FIELD_MISSING: "the response did not contain the JSON field the policy requires",
+  JSON_VALUE_MISMATCH: "the JSON field held a different value than the policy requires",
   NO_STATUS_FEED: "no incident feed was configured, so there was no evidence to blame anybody with",
-  NO_MAINTENANCE_OR_INCIDENT_PUBLISHED: "the provider's status page announces no incident, so the failure counts against the provider",
-  MAINTENANCE_WINDOW: "the provider published a maintenance window that covers this failure",
-  INCIDENT_PUBLISHED: "the provider published an incident covering this failure",
   PROVIDER_REPORTS_NO_INCIDENT: "the provider publishes that it is operational",
   PLANNED_MAINTENANCE_ANNOUNCED: "the provider published a maintenance window that covers this failure",
   QUOTE_MISSING: "no quote from the feed could be verified, so nothing was accepted",
+  QUOTE_CONTAINS_INSTRUCTIONS:
+    "the quote carried text addressed to the model, so it was not used as evidence",
   STALE_EVIDENCE: "the evidence the model cited is about another day, so nobody was blamed",
   EVIDENCE_NOT_CURRENT: "the evidence the model cited is about a plan for later, so nobody was blamed",
   EVIDENCE_NOT_LOCATED: "the quote could not be placed in the feed, so nobody was blamed",
@@ -182,7 +189,6 @@ const REASON_LABELS: Record<string, string> = {
   INVALID_VERDICT: "the model did not answer with a verdict, so the failure was left unattributed",
   UNATTRIBUTED: "the failure could not be attributed",
   UNSPECIFIED: "the model gave no reason code",
-  FEED_UNREADABLE: "the incident feed could not be read",
   STATUS_FEED_EMPTY: "the incident feed was empty",
   STATUS_FEED_UNAVAILABLE: "the incident feed could not be fetched",
   FEED_CONTAINS_INSTRUCTIONS: "the incident feed contains text addressed to the model, so it was not used",

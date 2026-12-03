@@ -120,11 +120,12 @@ validatorTimeunitsAllocation, rotations})`, and the result is passed as
 `{distribution, feeValue}`. On Studionet the fee policy is enabled, so a
 transaction without fees is rejected.
 
-Measured on the live network:
+Measured on the live network (the timing method and the numbers are in
+`docs/COST.md`):
 
 | Operation | Wall clock |
 | --- | --- |
-| A `run_check` transaction, from submission to `FINALIZED` | 45-85 seconds |
+| A `run_check` transaction, from submission to `FINALIZED` | about 45-65 seconds |
 | Two consecutive checks on one service | 80+ seconds apart |
 | A deployment | 30-60 seconds |
 
@@ -196,7 +197,7 @@ Groundtruth's own terms:
 | Watch mode | `?watch=<service id>` pins the console to one service, read-only. |
 | Labelled previews | The registration form states exactly what will be asserted: the expected status, the content assertion and the SLA. |
 | Re-verification over public RPC | `scripts/check-live.mjs` re-derives every published number from the public RPC without a wallet. |
-| A short judge path | The attribution protocol has two layers and a fixed reason code, so the reader sees where the decision stopped. |
+| A short judge path | The attribution protocol has three layers and a fixed reason code, so the reader sees where the decision stopped. |
 | Transaction evidence tables | `evidence/live-runs.json` and `docs/TX_HASHES.md` list every transaction with its explorer link. |
 | Measured cost and latency | `docs/COST.md` records what a check actually costs and how long it takes. |
 

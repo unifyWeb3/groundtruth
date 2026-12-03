@@ -49,9 +49,10 @@ The full suite is `npm run verify` (lint, tests, build).
    to the provider or to announced maintenance, with receipts.
 2. **Studionet is the deployment target** (chain 61999, RPC
    `https://studio.genlayer.com/api`). Studio Next is the fallback.
-3. **The attribution is two layers**: the provider's machine-readable status
-   decides the direction of the verdict, and a quote the validators find in
-   their own copy of the page binds it to the evidence.
+3. **The attribution is three layers**: the provider's machine-readable status
+   decides the direction of the verdict, a quote the validators find in
+   their own copy of the page binds it to the evidence, and the receipt has
+   to be about the present.
 4. **An unverifiable attribution does not discard the measurement.** The
    failure is recorded without blame and counts against coverage. This was
    learned from a live run that lost a verified HTTP 503 measurement.
@@ -119,11 +120,24 @@ The full suite is `npm run verify` (lint, tests, build).
 - The freshness rule is covered by tests and not by live evidence. In the
   final run the model abstained on the incident archive five times out of
   five, so the rule never had to fire.
-- A check takes 45-90 seconds. It is not a fast call.
+- The validator non-corroboration path (`ATTRIBUTION_NOT_CORROBORATED`) was
+  not reached by the live run either: no ledger record carries that code. It
+  is covered by tests.
+- The ledger cap is terminal, not graceful. One *service* cannot take it all
+  (a tenth of the ledger), but one owner may register ten services and take
+  all of it; after that no service can be measured again. The only cost to an
+  attacker is the transaction fee.
+- The published SLA state is the classification of the latest check, not a
+  latch: an unattributed failure after a breach returns the service to
+  `WARNING`. `breach_count` and the credit are unchanged.
+- A check takes about 45-65 seconds, measured. It is not a fast call.
 - The measurement is only as good as the endpoint that was checked.
 - The freshness rule catches evidence that is demonstrably dated to another
   day. It cannot catch an undated quote that happens to sit next to a dated
   entry - the contract can refute staleness, not prove currency.
+- The structured path reads the provider's status document; it does not bind
+  an open incident to the failing endpoint, because a Statuspage feed does not
+  say which component a third-party URL belongs to.
 - The SLA-credit lane is occupied (SLA Uptime Credit Console, SLA Court,
   UptimeProof, SLAWatch). `benchmark.md` §4a says so honestly and lists
   where Groundtruth differs.

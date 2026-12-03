@@ -1,6 +1,6 @@
 // The console shell.
 //
-// One layout, four screens, and a hash router with no dependency. The
+// One layout, five screens, and a hash router with no dependency. The
 // contract address can be overridden from the query string, so a reader can
 // open the console against any Groundtruth deployment without a rebuild.
 
