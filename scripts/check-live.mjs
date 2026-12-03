@@ -419,32 +419,44 @@ const EXPECTED_SERVICES = [
     name: "Postman Echo (status page)",
     feed: "https://status.postman.com/",
     // An unstructured feed: the model reads the page, so the verdict is the
-    // model's - but a verdict may only be published with a receipt.
+    // model's - but a verdict may only be published with a receipt, and the
+    // receipt has to be about the present.
     records: [
       {
         status: "DOWN",
-        attribution: ["PROVIDER_FAULT", "PLANNED", "UNVERIFIABLE"],
+        attribution: "PROVIDER_FAULT",
         reasonStartsWith: "HTTP_503|",
-        quote: "iff-blamed",
+        quote: "present",
+      },
+      {
+        status: "DOWN",
+        attribution: "PROVIDER_FAULT",
+        reasonStartsWith: "HTTP_503|",
+        quote: "present",
       },
     ],
-    state: 2,
-    verdict: null,
+    state: 3,
+    credit: 3000,
+    verdict: "MEASURED",
   },
   {
     id: 8,
     name: "Postman Echo (incident history)",
     feed: "https://status.postman.com/history.rss",
+    // The archive. The model finds real sentences in it, and quotes one -
+    // but the entry the quote comes from is about another day, so the
+    // contract refuses it and nobody is blamed.
     records: [
       {
         status: "DOWN",
-        attribution: ["PROVIDER_FAULT", "PLANNED", "UNVERIFIABLE"],
-        reasonStartsWith: "HTTP_503|",
-        quote: "iff-blamed",
+        attribution: "UNVERIFIABLE",
+        reasonStartsWith: "HTTP_503|STALE_EVIDENCE",
+        quote: "none",
       },
     ],
     state: 2,
-    verdict: null,
+    credit: 0,
+    verdict: "INSUFFICIENT_EVIDENCE",
   },
   {
     id: 9,

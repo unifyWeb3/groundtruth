@@ -12,6 +12,7 @@ happy path works.
 """
 
 import json
+from datetime import datetime, timezone
 
 import pytest
 
@@ -23,14 +24,43 @@ STATUS_URL = "https://status.example.test/feed"
 SERVICE_RE = r"api\.example\.test"
 STATUS_RE = r"status\.example\.test"
 
+# The fixtures below are dated relative to today, because the contract refuses
+# evidence that is about a day that has passed. A fixture with a hard-coded
+# date would quietly start failing a week later.
+TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
 FEED_WITH_INCIDENT = (
     "<html><body><h1>Service status</h1>"
     "<div id='incident'>Planned maintenance window for the health endpoint "
-    "from 2026-11-30 12:00 UTC until 2026-11-30 13:00 UTC.</div>"
+    f"from {TODAY} 12:00 UTC until {TODAY} 13:00 UTC.</div>"
     "</body></html>"
 )
 FEED_WITHOUT_INCIDENT = (
     "<html><body><h1>Service status</h1><p>All systems operational.</p></body></html>"
+)
+
+# A provider's incident archive: real sentences about real events, all of them
+# in the past. A model can quote one of them and call it the explanation for a
+# failure that is happening now. The contract refuses that.
+ARCHIVE_ENTRY = (
+    "<div class='entry'><h2>Scheduled database maintenance</h2>"
+    "<p>The team has identified an issue with the database and is working on a fix.</p>"
+)
+ARCHIVE_QUOTE = "The team has identified an issue with the database and is working on a fix"
+FEED_WITH_STALE_ENTRY = (
+    "<html><body><h1>Incident archive</h1>"
+    + ARCHIVE_ENTRY
+    + "<p>Sun, 15 Mar 2020 11:26:40 -0700</p></div></body></html>"
+)
+FEED_WITH_RECENT_ENTRY = (
+    "<html><body><h1>Incident archive</h1>"
+    + ARCHIVE_ENTRY
+    + f"<p>Sun, {TODAY} 11:26:40 -0700</p></div></body></html>"
+)
+FEED_WITH_FUTURE_ENTRY = (
+    "<html><body><h1>Incident archive</h1>"
+    + ARCHIVE_ENTRY
+    + "<p>Sun, 15 Mar 2099 11:26:40 -0700</p></div></body></html>"
 )
 
 # A real-shaped HTML status page: the current status sits deep inside the
@@ -670,6 +700,164 @@ def test_attribution_validator_accepts_a_quote_it_can_see(direct_vm, direct_depl
     )
 
     gt.run_check(1)
+    assert direct_vm.run_validator() is True
+
+
+def test_stale_evidence_does_not_blame_anybody(direct_vm, direct_deploy):
+    """An incident from the past is not evidence about a failure today.
+
+    The quote is real - it is really in the feed, and the validators would
+    find it in their own copy. It is simply about another day. A provider's
+    incident archive is full of real sentences about real events, and a model
+    can quote one of them and call it the explanation for a failure that is
+    happening now. The contract refuses that, and nobody is blamed.
+    """
+    gt = deploy(direct_deploy)
+    register(gt, direct_vm, direct_vm.sender)
+    direct_vm.mock_web(SERVICE_RE, {"status": 503, "body": "unavailable"})
+    direct_vm.mock_web(STATUS_RE, {"status": 200, "body": FEED_WITH_STALE_ENTRY})
+    direct_vm.mock_llm(
+        "classifying a service failure",
+        llm_payload(
+            {
+                "verdict": "PLANNED",
+                "reason_code": "MAINTENANCE_WINDOW",
+                "incident_id": "INC-4711",
+                "quote": ARCHIVE_QUOTE,
+            }
+        ),
+    )
+
+    record = json.loads(gt.run_check(1))
+
+    assert record["status"] == "DOWN"
+    assert record["attribution"] == "UNVERIFIABLE"
+    assert "STALE_EVIDENCE" in record["reason"]
+    # An unattributed record never carries a quote: there is no conclusion
+    # for it to be evidence of.
+    assert record["quote"] == ""
+    assert service_state(gt)["checks_fault"] == 0
+    # The measurement itself survives: it counts against coverage, not
+    # against the provider's uptime.
+    assert service_state(gt)["checks_unverifiable"] == 1
+    assert direct_vm.run_validator() is True
+
+
+def test_evidence_from_today_still_blames(direct_vm, direct_deploy):
+    """The freshness rule must not swallow the blame it is meant to protect."""
+    gt = deploy(direct_deploy)
+    register(gt, direct_vm, direct_vm.sender)
+    direct_vm.mock_web(SERVICE_RE, {"status": 503, "body": "unavailable"})
+    direct_vm.mock_web(STATUS_RE, {"status": 200, "body": FEED_WITH_RECENT_ENTRY})
+    direct_vm.mock_llm(
+        "classifying a service failure",
+        llm_payload(
+            {
+                "verdict": "PLANNED",
+                "reason_code": "MAINTENANCE_WINDOW",
+                "incident_id": "INC-4711",
+                "quote": ARCHIVE_QUOTE,
+            }
+        ),
+    )
+
+    record = json.loads(gt.run_check(1))
+
+    assert record["attribution"] == "PLANNED"
+    assert record["quote"] == ARCHIVE_QUOTE
+    assert direct_vm.run_validator() is True
+
+
+def test_a_date_in_the_future_does_not_explain_a_failure_now(direct_vm, direct_deploy):
+    """A plan is not an explanation of what is happening now.
+
+    This is the same rule the structured path applies: a maintenance window
+    that is only scheduled for later does not excuse a failure that is
+    happening now.
+    """
+    gt = deploy(direct_deploy)
+    register(gt, direct_vm, direct_vm.sender)
+    direct_vm.mock_web(SERVICE_RE, {"status": 503, "body": "unavailable"})
+    direct_vm.mock_web(STATUS_RE, {"status": 200, "body": FEED_WITH_FUTURE_ENTRY})
+    direct_vm.mock_llm(
+        "classifying a service failure",
+        llm_payload(
+            {
+                "verdict": "PLANNED",
+                "reason_code": "MAINTENANCE_WINDOW",
+                "incident_id": "INC-4711",
+                "quote": ARCHIVE_QUOTE,
+            }
+        ),
+    )
+
+    record = json.loads(gt.run_check(1))
+
+    assert record["attribution"] == "UNVERIFIABLE"
+    assert "EVIDENCE_NOT_CURRENT" in record["reason"]
+    assert record["quote"] == ""
+
+
+def test_the_validator_refuses_evidence_that_has_gone_stale(direct_vm, direct_deploy):
+    """The validators check the freshness in their own copy of the feed.
+
+    The leader and the validators fetch the feed separately, and a feed can
+    change between the two fetches. If the entry the evidence comes from is
+    old in the validator's copy, the validator refuses the conclusion.
+    """
+    gt = deploy(direct_deploy)
+    register(gt, direct_vm, direct_vm.sender)
+    direct_vm.mock_web(SERVICE_RE, {"status": 503, "body": "unavailable"})
+    direct_vm.mock_web(STATUS_RE, {"status": 200, "body": FEED_WITH_RECENT_ENTRY})
+    direct_vm.mock_llm(
+        "classifying a service failure",
+        llm_payload(
+            {
+                "verdict": "PLANNED",
+                "reason_code": "MAINTENANCE_WINDOW",
+                "incident_id": "INC-4711",
+                "quote": ARCHIVE_QUOTE,
+            }
+        ),
+    )
+
+    gt.run_check(1)
+    assert direct_vm.run_validator() is True
+
+    # The validator now reads a copy of the feed in which the entry is old.
+    direct_vm.clear_mocks()
+    direct_vm.mock_web(SERVICE_RE, {"status": 503, "body": "unavailable"})
+    direct_vm.mock_web(STATUS_RE, {"status": 200, "body": FEED_WITH_STALE_ENTRY})
+    assert direct_vm.run_validator() is False
+
+
+def test_a_feed_that_does_not_date_its_evidence_still_counts(direct_vm, direct_deploy):
+    """A feed that dates nothing gives the contract no ground to refuse it.
+
+    The contract can refute staleness, not prove currency. A page that does
+    not date its statements is not shown to be stale, and a quote out of it
+    still stands.
+    """
+    gt = deploy(direct_deploy)
+    register(gt, direct_vm, direct_vm.sender)
+    direct_vm.mock_web(SERVICE_RE, {"status": 503, "body": "unavailable"})
+    direct_vm.mock_web(STATUS_RE, {"status": 200, "body": FEED_WITHOUT_INCIDENT})
+    direct_vm.mock_llm(
+        "classifying a service failure",
+        llm_payload(
+            {
+                "verdict": "PROVIDER_FAULT",
+                "reason_code": "ALL_SYSTEMS_OPERATIONAL",
+                "incident_id": "",
+                "quote": "All systems operational",
+            }
+        ),
+    )
+
+    record = json.loads(gt.run_check(1))
+
+    assert record["attribution"] == "PROVIDER_FAULT"
+    assert record["quote"] == "All systems operational"
     assert direct_vm.run_validator() is True
 
 

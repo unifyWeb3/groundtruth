@@ -467,6 +467,204 @@ def _status_excerpt(text: str, limit: int = 900) -> str:
     return " ".join(picked)[:limit]
 
 
+# --- evidence freshness -------------------------------------------------------
+# The question the contract answers is "is the provider failing *now*". The
+# evidence for that has to be about the present: an incident from three months
+# ago is not evidence about today. A feed that dates its entries therefore
+# binds a verdict to a window - the evidence has to be recent, and a date in
+# the future does not explain a failure that is happening now.
+EVIDENCE_FRESHNESS_DAYS = 7
+EVIDENCE_PROXIMITY_CHARS = 3000
+
+# The month names a status feed uses, with the three shapes they appear in:
+# "21 Nov 2026", "Nov 21, 2026" and "November 21 2026".
+MONTHS = {
+    "january": 1,
+    "february": 2,
+    "march": 3,
+    "april": 4,
+    "may": 5,
+    "june": 6,
+    "july": 7,
+    "august": 8,
+    "september": 9,
+    "october": 10,
+    "november": 11,
+    "december": 12,
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "sept": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+# Longest first, so "september" is never read as "sep".
+MONTH_NAMES_BY_LENGTH = tuple(sorted(MONTHS.keys(), key=len, reverse=True))
+
+
+def _month_at(text: str, index: int) -> tuple:
+    """(month number, length) when a month name starts at `index`."""
+    lowered = text.lower()
+    if index > 0 and lowered[index - 1].isalpha():
+        return (0, 0)
+    for name in MONTH_NAMES_BY_LENGTH:
+        end = index + len(name)
+        if end > len(text):
+            continue
+        if lowered[index:end] != name:
+            continue
+        if end < len(text) and lowered[end].isalpha():
+            continue
+        return (MONTHS[name], len(name))
+    return (0, 0)
+
+
+def _skip_separators(text: str, index: int) -> int:
+    """Skip over spaces and commas."""
+    while index < len(text) and (text[index] == " " or text[index] == ","):
+        index += 1
+    return index
+
+
+def _two_digits(text: str, index: int) -> int:
+    """A two digit number at `index`, or 0."""
+    chunk = text[index : index + 2]
+    if len(chunk) == 2 and chunk.isdigit():
+        return int(chunk)
+    return 0
+
+
+def _make_date(year: int, month: int, day: int) -> str:
+    """An ISO date, or "" when the numbers do not make a date."""
+    if month < 1 or month > 12 or day < 1 or day > 31:
+        return ""
+    try:
+        datetime(year, month, day)
+    except Exception:
+        return ""
+    return str(year).rjust(4, "0") + "-" + str(month).rjust(2, "0") + "-" + str(day).rjust(2, "0")
+
+
+def _dates_in(text: str) -> list:
+    """Every date in the text, as (position, "YYYY-MM-DD").
+
+    The three shapes are the ones a status feed actually uses: the ISO form
+    that JSON feeds use, the RSS form ("Sat, 21 Nov 2026 05:18:28 -0800") and
+    the form a rendered page uses ("Dec 2, 2026"). A bare year is not a date:
+    "2026" alone says nothing about when anything happened.
+    """
+    found = []
+    index = 0
+    length = len(text)
+    while index < length:
+        year = 0
+        chunk = text[index : index + 4]
+        if len(chunk) == 4 and chunk.isdigit():
+            value = int(chunk)
+            if 1990 <= value <= 2100:
+                year = value
+        if year != 0 and index + 10 <= length:
+            if text[index + 4] == "-" and text[index + 7] == "-":
+                month = _two_digits(text, index + 5)
+                day = _two_digits(text, index + 8)
+                iso = _make_date(year, month, day)
+                if iso != "":
+                    found.append((index, iso))
+                    index += 10
+                    continue
+        month, name_length = _month_at(text, index)
+        if month != 0:
+            end = index + name_length
+            cursor = _skip_separators(text, end)
+            day = 0
+            digits = 0
+            while digits < 2 and cursor + digits < length and text[cursor + digits].isdigit():
+                digits += 1
+            if digits > 0 and not (
+                cursor + digits < length and text[cursor + digits].isdigit()
+            ):
+                day = int(text[cursor : cursor + digits])
+                cursor = _skip_separators(text, cursor + digits)
+            year = 0
+            chunk = text[cursor : cursor + 4]
+            if len(chunk) == 4 and chunk.isdigit():
+                value = int(chunk)
+                if 1990 <= value <= 2100:
+                    year = value
+            if day == 0:
+                # The day can also come before the month: "21 Nov 2026".
+                back = index
+                while back > 0 and (text[back - 1] == " " or text[back - 1] == ","):
+                    back -= 1
+                if back > 0 and text[back - 1].isdigit():
+                    start = back
+                    while start > 0 and text[start - 1].isdigit() and back - start < 2:
+                        start -= 1
+                    if not (start > 0 and text[start - 1].isdigit()):
+                        day = int(text[start:back])
+            iso = _make_date(year, month, day)
+            if iso != "":
+                found.append((index, iso))
+        index += 1
+    return found
+
+
+def _quote_position(text: str, quote: str) -> int:
+    """Where the quote sits in the text, or -1.
+
+    The model copies its quote out of the text the contract showed it, so the
+    quote is normally a literal substring of it. The shorter forms are a
+    fallback for a quote whose punctuation the model slightly changed.
+    """
+    position = text.lower().find(quote.lower())
+    if position >= 0:
+        return position
+    for length in (40, 20):
+        if len(quote) <= length:
+            break
+        position = text.lower().find(quote.lower()[:length])
+        if position >= 0:
+            return position
+    return -1
+
+
+def _evidence_date(text: str, quote: str) -> str:
+    """The date of the entry the quote comes from, as "YYYY-MM-DD".
+
+    Empty when the feed does not date its evidence, or when the quote cannot
+    be placed in it. The date that is used is the newest one close to the
+    quote: an entry is dated by when it last said something.
+    """
+    position = _quote_position(text, quote)
+    if position < 0:
+        return ""
+    newest = ""
+    for at, iso in _dates_in(text):
+        if abs(at - position) > EVIDENCE_PROXIMITY_CHARS:
+            continue
+        if iso > newest:
+            newest = iso
+    return newest
+
+
+def _evidence_age_days(iso: str, now: int) -> int:
+    """How many days old a date is. Negative when the date is in the future."""
+    try:
+        year = int(iso[0:4])
+        month = int(iso[5:7])
+        day = int(iso[8:10])
+        moment = datetime(year, month, day, tzinfo=timezone.utc).timestamp()
+    except Exception:
+        return 0
+    return int((now - moment) / 86400)
+
+
 def _status_indicator(page: str) -> str:
     """The provider's own machine-readable overall status.
 
@@ -683,6 +881,36 @@ def _clean_reason(reason: str) -> str:
         if not (char.isupper() or char.isdigit() or char == "_"):
             return "UNSPECIFIED"
     return reason
+
+
+def _stale_evidence(text: str, quote: str) -> str:
+    """Why the evidence cannot speak about the present, or "".
+
+    The contract can only *refute* staleness here, never prove currency: a
+    feed that does not date its evidence gives the contract no ground to
+    refuse it on. But a feed that does date its entries, and whose entry the
+    quote comes from is old, says the opposite - the evidence is about a past
+    event, and a past event does not explain a failure that is happening now.
+
+    This is the rule that the live network needed: a provider's incident
+    archive is a real page with real sentences on it, and a model can quote a
+    three-month-old incident out of it and call it the explanation for a
+    failure today. The quote was real; it was simply about another day.
+    """
+    if _quote_position(text, quote) < 0:
+        return "EVIDENCE_NOT_LOCATED"
+    iso = _evidence_date(text, quote)
+    if iso == "":
+        return ""
+    age = _evidence_age_days(iso, _now())
+    if age < 0:
+        # A date in the future is a plan. A plan does not explain a failure
+        # that is happening now, exactly as a scheduled maintenance window
+        # does not excuse one on the structured path.
+        return "EVIDENCE_NOT_CURRENT"
+    if age > EVIDENCE_FRESHNESS_DAYS:
+        return "STALE_EVIDENCE"
+    return ""
 
 
 def _no_blame(reason_code: str, indicator: str = "") -> dict:
@@ -1092,6 +1320,12 @@ class Groundtruth(gl.contract.Contract):
                 # evidence it is an opinion. The failure itself is still
                 # recorded, without blame.
                 return _no_blame("QUOTE_MISSING")
+            # The evidence has to be about the present. A quote out of an
+            # incident archive is a real quote about another day, and it does
+            # not explain a failure that is happening now.
+            stale = _stale_evidence(clean, proposed_quote)
+            if stale != "":
+                return _no_blame(stale)
             return {
                 "verdict": proposed_verdict,
                 "reason_code": proposed_reason,
@@ -1140,10 +1374,14 @@ class Groundtruth(gl.contract.Contract):
                     return False
                 return True
             # An unstructured feed: the validator looks for the quote in the
-            # sanitized text, and refuses a feed that carries instructions.
+            # sanitized text, refuses a feed that carries instructions, and
+            # checks that the evidence is about the present.
             if _injected_segments(page) != []:
                 return False
-            if not _quote_present(quote, _sanitize(page)):
+            clean = _sanitize(page)
+            if not _quote_present(quote, clean):
+                return False
+            if _stale_evidence(clean, quote) != "":
                 return False
             return True
 

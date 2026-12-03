@@ -13,28 +13,34 @@
 //   3. the GitHub API for a repository that does not exist, registered with
 //      expected_status 404 (exercises the expected-status assertion: the
 //      dependency answers exactly as promised, so it is UP)
-//   4. httpbin /status/503 with Postman's machine-readable status feed, twice:
-//      the provider publishes that nothing is wrong, so the failure is the
-//      provider's fault, the binding quote is the provider's own status line,
-//      and the second confirmed failure breaches the SLA and publishes a
-//      service credit
-//   5. httpbin /status/503 with no incident feed at all: there is no evidence,
-//      so nobody is blamed and the failure counts against coverage
-//   6. httpbin /status/503 with a feed that answers with an error: a broken
-//      feed is not evidence either, so nobody is blamed
-//   7. httpbin /status/503 with Postman's rendered status page: no
+//   4. Postman Echo /status/503 with Postman's machine-readable status feed,
+//      twice: the provider publishes that nothing is wrong, so the failure is
+//      the provider's fault, the binding quote is the provider's own status
+//      line, and the second confirmed failure breaches the SLA and publishes
+//      a service credit
+//   5. Postman Echo /status/503 with no incident feed at all: there is no
+//      evidence, so nobody is blamed and the failure counts against coverage
+//   6. Postman Echo /status/503 with a feed that answers with an error: a
+//      broken feed is not evidence either, so nobody is blamed
+//   7. Postman Echo /status/503 with Postman's rendered status page: no
 //      machine-readable status, so the model reads the page and its quote is
 //      what binds the verdict to the page
-//   8. httpbin /status/503 with Postman's incident history feed, which says
-//      nothing about the present: there is no citable conclusion, so the
-//      failure is recorded without blame
+//   8. Postman Echo /status/503 with Postman's incident history feed, which
+//      says nothing about the present: the evidence the model finds there is
+//      about another day, so the failure is recorded without blame
 //   9. an .invalid host (exercises the UNVERIFIABLE path: the fetch cannot resolve)
-//  10. httpbin /status/503 with a feed that answers differently on every
+//  10. Postman Echo /status/503 with a feed that answers differently on every
 //      request: the validators cannot corroborate a quote that was copied out
 //      of a page that has already changed, so the failure is recorded without
 //      blame
 //  11. three checks for one service inside the rate-limit window, sent by three
 //      accounts at the same time: only the first one may be accepted
+//
+// The failing endpoint is Postman Echo, which is Postman's own public service,
+// and the feed paired with it is Postman's own status page. The pairing
+// matters: a status feed that belongs to a different provider is not evidence
+// about this endpoint, and a model that notices that is right to withhold its
+// agreement.
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -197,7 +203,7 @@ const SERVICES = [
     name: "Postman Echo (status page)",
     url: "https://postman-echo.com/status/503",
     feed: "https://status.postman.com/",
-    policy: policy(),
+    policy: policy({ min_checks: 2, confirm_failures: 2 }),
     label: "register: Postman Echo 503 (failing, status page only a reader can judge)",
   },
   {
@@ -242,16 +248,18 @@ await check(2, "check #3: example.com marker (expect UP)");
 
 await check(3, "check #4: GitHub API missing repo (expect UP, 404 as promised)");
 
-await check(4, "check #5: HTTPBin 503 with Postman's status API (expect DOWN / provider fault, warning)");
+await check(4, "check #5: Postman Echo 503 with Postman's status API (expect DOWN / provider fault, warning)");
 await sleep(32000);
-await check(4, "check #6: HTTPBin 503 with Postman's status API (expect DOWN / provider fault, breach)");
+await check(4, "check #6: Postman Echo 503 with Postman's status API (expect DOWN / provider fault, breach)");
 
-await check(5, "check #7: HTTPBin 503 with no incident feed (expect no blame)");
-await check(6, "check #8: HTTPBin 503 with a broken incident feed (expect no blame)");
-await check(7, "check #9: HTTPBin 503 with Postman's status page (expect the model's quote)");
-await check(8, "check #10: HTTPBin 503 with Postman's incident history (expect no blame)");
-await check(9, "check #11: unresolvable host (expect UNVERIFIABLE)");
-await check(10, "check #12: HTTPBin 503 with a feed that changes per request (expect no blame)");
+await check(5, "check #7: Postman Echo 503 with no incident feed (expect no blame)");
+await check(6, "check #8: Postman Echo 503 with a broken incident feed (expect no blame)");
+await check(7, "check #9: Postman Echo 503 with Postman's status page (expect the model's quote)");
+await sleep(32000);
+await check(7, "check #10: Postman Echo 503 with Postman's status page (expect a breach)");
+await check(8, "check #11: Postman Echo 503 with Postman's incident history (expect no blame)");
+await check(9, "check #12: unresolvable host (expect UNVERIFIABLE)");
+await check(10, "check #13: Postman Echo 503 with a feed that changes per request (expect no blame)");
 
 // --------------------------------------------------------------------------- //
 // 3. The rate limit has to refuse the checks in the same window
