@@ -10,7 +10,14 @@ provider's status page, written in prose, and a model has to read it. A model
 is not something you want to trust with a blame decision. So the contract does
 not trust it. It constrains the model's answer with the provider's own
 machine-readable status, binds it to a quote the validators check in their own
-copy of the page, and refuses to publish a blame claim it cannot prove.
+copy of the page, checks that the quote is about *now*, and refuses to publish
+a blame claim it cannot prove.
+
+And when there is no evidence at all - no feed, a feed that cannot be read, a
+feed that carries an instruction instead of an announcement, an incident from
+another month - it blames nobody. A failure that could not be attributed is
+still a failure; it is recorded, it counts against the coverage figure, and
+it is not laundered into a success either.
 
 ```
   the endpoint failed. was that the provider's fault,
@@ -22,8 +29,8 @@ copy of the page, and refuses to publish a blame claim it cannot prove.
 | | |
 | --- | --- |
 | Network | GenLayer Studionet, chain 61999 |
-| Contract | [`0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982`](https://explorer-studio.genlayer.com/address/0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982) |
-| Deploy transaction | [`0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476`](https://explorer-studio.genlayer.com/tx/0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476) |
+| Contract | [`0x41A6b809028d6606df2E2a5CD6e4E4D2f3A55488`](https://explorer-studio.genlayer.com/address/0x41A6b809028d6606df2E2a5CD6e4E4D2f3A55488) |
+| Deploy transaction | [`0x762619bef620c29dc0aa0f13d211f6f3209a5e468d00b16bd017776e461ad86e`](https://explorer-studio.genlayer.com/tx/0x762619bef620c29dc0aa0f13d211f6f3209a5e468d00b16bd017776e461ad86e) |
 | RPC | `https://studio.genlayer.com/api` |
 | Console | **[https://groundtruth-oxunify.vercel.app](https://groundtruth-oxunify.vercel.app)** - reads without a wallet |
 
@@ -44,17 +51,23 @@ Every transaction behind the live evidence is listed in
    a number that was handed to them, and the derivation has to be agreed
    before it counts. If the validators do not agree, **nothing is written**.
 
-3. **A failure gets attributed.** The contract fetches the provider's
-   incident feed and asks the model what it says. Then it checks the answer:
-   the provider's own machine-readable status decides the direction of the
-   verdict, and a quote the validators can find in their own copy of the page
-   binds it to the evidence. If neither holds, the failure is recorded
-   **without blame**.
+3. **A failure gets attributed, or it does not.** The contract fetches the
+   provider's incident feed and asks the model what it says. Then it checks the
+   answer: the provider's own machine-readable status decides the direction of
+   the verdict, a quote the validators can find in their own copy of the page
+   binds it to the evidence, and the receipt has to be about the present. If
+   there is no feed, or the feed cannot be read, or the model reaches a
+   different conclusion from the provider's own status, or the quote turns out
+   to be about another day, the failure is recorded **without blame**. An
+   unattributed record never carries a quote: a quote is evidence for a
+   conclusion, and there is no conclusion here.
 
 4. **The SLA state moves.** One provider fault is a warning. The breach comes
    at the policy's confirmation threshold. Planned work is billable but is not
-   a fault. An unreachable endpoint lowers coverage and never counts against
-   uptime.
+   a fault. A failure nobody could be blamed for, and an unreachable endpoint,
+   lower the coverage figure and never count against uptime. The minimum
+   number of checks counts conclusive checks only, so a run of failures that
+   could not be attributed never buys a verdict.
 
 5. **Another contract can read the result.** `get_health`,
    `get_measured_uptime_bps`, `get_coverage_bps`, `get_credit_bps` and
@@ -83,7 +96,7 @@ register something or to run a check.
 
 ```bash
 npm install                 # the SDK and the console's dependencies
-npm run verify              # lint, 53 contract tests, 16 console tests, build
+npm run verify              # lint, 71 contract tests, 21 console tests, build
 npm run check:live          # re-derive every published number from the public RPC
 ```
 
@@ -121,14 +134,21 @@ The demo is not mocked. The validators fetch the real public endpoints below
 and the model really adjudicates the failures, and it writes
 `evidence/live-runs.json`.
 
+The model is not deterministic, so some situations are measured more than
+once. `scripts/live-extra-checks.mjs --service <id> --count <n>` runs more
+checks against a service that is already registered and folds them into the
+same evidence file; `scripts/check-live.mjs` then re-checks every one of them
+against the chain.
+
 ## The repository
 
 | Path | What it is |
 | --- | --- |
 | `contracts/groundtruth.py` | The Intelligent Contract. |
-| `tests/test_groundtruth.py` | 53 direct-mode tests of the contract. |
+| `tests/test_groundtruth.py` | 71 direct-mode tests of the contract. |
 | `web/` | The console: React, Vite, TypeScript, no UI libraries. |
 | `scripts/` | Deploy, demo, lint, check-live, the transaction table generator. |
+| `scripts/live-extra-checks.mjs` | Runs more live checks against a registered service and folds them into the evidence. |
 | `scripts/check_live_site.py` | Opens the deployed console in a real browser and checks it against the live contract. |
 | `scripts/check_submission.py` | Measures the Portal submission text against the Portal's own limits. |
 | `evidence/live-runs.json` | The recorded live run: transactions, ledger, services. |

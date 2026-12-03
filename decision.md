@@ -67,7 +67,7 @@ receipts*.
 
 ## 5a. Decisions taken during the build
 
-The product did not change; three of its mechanisms did, each because the live network showed that
+The product did not change; six of its mechanisms did, each because the live network showed that
 the first design was wrong in a way the tests could not show.
 
 1. **`expected_status` became a policy field.** The first design treated "not 2xx" as a failure,
@@ -81,11 +81,36 @@ the first design was wrong in a way the tests could not show.
 3. **An unverifiable attribution no longer discards the measurement.** The second version threw the
    measurement away with the attribution: a verified HTTP 503 was lost because no blame could be
    proven. Now the failure is recorded without blame and counts against coverage.
+4. **No evidence, no blame.** The second live run showed the remaining hole: the contract still
+   blamed a provider when there was no incident feed at all, or when the feed answered with an
+   error. "The provider is at fault" is a claim about the provider, and without a feed there is
+   nothing to support it. A failure with no feed, an unreadable feed or a broken feed is now
+   recorded without blame, with no receipt, and it counts against coverage.
+5. **The model is shown the evidence, wherever it sits in the feed.** The third live run found the
+   bug that made the first correction moot in practice: a status feed is tens of kilobytes and the
+   fields that decide the case sit at the end of it. In Postman's summary.json the status line is
+   at character 14,344 of 14,370, and the contract handed the model the first 12,000 characters.
+   The model was asked to judge a document whose status it had never seen, it abstained, and the
+   blame was withheld as `CONTRADICTED_BY_PROVIDER_STATUS`. The contract now hands the model the
+   fields that decide the case, in the document's own shape, so the leader and the validators read
+   the same material.
+6. **The evidence has to be about the present.** The fourth live run found the subtlest hole of all.
+   The model quoted a real sentence out of the provider's incident archive - a database incident from
+   three months earlier - and the contract published it as the explanation for a failure that was
+   happening now. The quote was real, the validators found it in their own copy, and it was still
+   about another day. The contract now dates the receipt it accepts: it reads the dates out of the
+   feed, finds the one belonging to the entry the quote comes from, and refuses a verdict whose
+   receipt is older than a week. A date in the future is refused too, because a plan does not explain
+   a failure that is happening now.
 
 Two smaller decisions: an owner may register several services (a protocol team depends on several
 services; the per-owner cap of 10 stops one address from filling the registry), and feeds are
 canonicalised to visible text before the model sees them, because the evidence often sits far
 outside a raw slice of the markup.
+
+The fifth correction also changed the demo. The first live run paired a failing endpoint with a
+status feed published by a *different* provider, and the model was right to be cautious about it.
+The final run pairs Postman Echo - Postman's own public service - with Postman's own status page.
 
 ## 6. Naming and positioning decisions
 
@@ -102,11 +127,14 @@ outside a raw slice of the markup.
 |---|---|
 | Live endpoints are flaky → false DOWN verdicts | A check whose fetch fails for every validator is `UNVERIFIABLE`, never `DOWN`; `UNVERIFIABLE` never counts as a pass and never counts against the provider's SLA. |
 | Validators disagree on the measurement | The transaction ends undetermined and **nothing is written**: no partial state, no false pass. |
-| Validators disagree on the attribution | The transaction ends undetermined and no blame is published. The measurement is lost with it, which is the one remaining sharp edge; see the risk below. |
+| Validators disagree on the attribution | The contract catches it and records the failure **without blame** (`ATTRIBUTION_NOT_CORROBORATED`). The measurement is kept. |
 | The model cannot cite a conclusion | The verdict is dropped to unattributed and the **measurement is kept**. It counts against coverage, not against the provider's uptime. This was learned from a live run that lost a verified HTTP 503 measurement. |
 | The model contradicts the provider's own machine-readable status | The contradiction is recorded as `CONTRADICTED_BY_PROVIDER_STATUS` with no blame. Neither side's claim is published. |
+| There is no feed, or the feed cannot be read | The failure is recorded **without blame** (`NO_STATUS_FEED`, `STATUS_FEED_UNAVAILABLE`, `STATUS_FEED_HTTP_<code>`, `STATUS_FEED_EMPTY`). Nobody is blamed without evidence, and the measurement survives. |
+| The decisive part of a feed is past the cut the model is shown | The contract hands the model the fields that decide the case, in the document's own shape, and puts the status-like sentences of a long unstructured page in front of the excerpt. The live network found this: the status line in Postman's summary.json sits at character 14,344 of 14,370. |
+| The status feed belongs to a different provider than the dependency | The contract cannot check this. The model can, and if it disagrees with the provider's own fields the blame is withheld. The pairing is the registrant's assertion. |
 | A leader asserts a quote that is not in the page | The leader checks the quote in its own copy first and the validators check it in theirs. A quote that is not really there is rejected, and the outcome degrades to unattributed rather than being published. |
-| A quote differs in punctuation or case between two copies of the page | Matching is done on canonicalised text: lowercased, punctuation stripped, whitespace collapsed. |
-| Prompt injection in a fetched incident page | Fetched text is treated as untrusted data, fenced inside the prompt with explicit delimiters, and the contract only accepts a fixed enum verdict plus a fixed reason code — never free-form instructions. |
+| A quote differs in punctuation or case between two copies of the page | Matching is done on canonicalised text: lowercased, punctuation stripped, whitespace collapsed. The minimum length of a quote is checked after the canonicalisation, so a quote of punctuation alone is not a quote. |
+| Prompt injection in a fetched incident page | An unstructured feed that carries an instruction is refused entirely. A structured feed's direction is decided by the provider's own fields, and the receipt is bound to the provider's own words. The provider's strings are sanitized before they are shown to the model or published. |
 | Nobody pokes the contract (no cron on GenLayer) | The service exposes a permissionless `run_check` with a rate limit; the docs and the app make poking a one-click action, and the coverage rule means that a window without enough checks is reported as `INSUFFICIENT_EVIDENCE` rather than as a pass. |
 | The provider changes its API shape | Assertions are declared per service with explicit kinds; a shape change turns into `DOWN`/`UNVERIFIABLE` checks, which is visible rather than silently absorbed. |

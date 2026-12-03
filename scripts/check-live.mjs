@@ -337,6 +337,21 @@ console.log("\n[4] the expected protocol outcomes");
 //   * an unreachable endpoint is unverifiable, not a failure;
 //   * an unattributed record never carries a quote, and a blamed record
 //     always carries one.
+// The reason codes that mean "there was no evidence about the present".
+// The model supplies its own wording on the unstructured path, so the
+// abstentions are listed by what they mean rather than by their exact
+// spelling; the contract's own refusals are in the same set.
+const NO_EVIDENCE_REASONS = [
+  "HTTP_503|NO_COVERING_INCIDENT",
+  "HTTP_503|NO_MATCHING_INCIDENT",
+  "HTTP_503|NO_APPLICABLE_STATUS",
+  "HTTP_503|NO_CURRENT_SERVICE_STATUS",
+  "HTTP_503|STALE_EVIDENCE",
+  "HTTP_503|EVIDENCE_NOT_CURRENT",
+  "HTTP_503|EVIDENCE_NOT_LOCATED",
+  "HTTP_503|ATTRIBUTION_NOT_CORROBORATED",
+];
+
 const EXPECTED_SERVICES = [
   {
     id: 1,
@@ -443,14 +458,43 @@ const EXPECTED_SERVICES = [
     id: 8,
     name: "Postman Echo (incident history)",
     feed: "https://status.postman.com/history.rss",
-    // The archive. The model finds real sentences in it, and quotes one -
-    // but the entry the quote comes from is about another day, so the
-    // contract refuses it and nobody is blamed.
+    // The archive. It is full of real sentences about real events, and none
+    // of them is about the failure that is happening now. The model reads it
+    // and abstains, so the contract records the failure without blame and
+    // without a receipt. The reason code is the model's own wording, so it
+    // is checked against the set of codes that mean "there was no evidence
+    // about the present" - the model's abstentions, and the contract's own
+    // refusals (a receipt that is about another day, or a quote the
+    // validators could not corroborate).
     records: [
       {
         status: "DOWN",
         attribution: "UNVERIFIABLE",
-        reasonStartsWith: "HTTP_503|STALE_EVIDENCE",
+        reasonIn: NO_EVIDENCE_REASONS,
+        quote: "none",
+      },
+      {
+        status: "DOWN",
+        attribution: "UNVERIFIABLE",
+        reasonIn: NO_EVIDENCE_REASONS,
+        quote: "none",
+      },
+      {
+        status: "DOWN",
+        attribution: "UNVERIFIABLE",
+        reasonIn: NO_EVIDENCE_REASONS,
+        quote: "none",
+      },
+      {
+        status: "DOWN",
+        attribution: "UNVERIFIABLE",
+        reasonIn: NO_EVIDENCE_REASONS,
+        quote: "none",
+      },
+      {
+        status: "DOWN",
+        attribution: "UNVERIFIABLE",
+        reasonIn: NO_EVIDENCE_REASONS,
         quote: "none",
       },
     ],
@@ -520,6 +564,13 @@ for (const expected of EXPECTED_SERVICES) {
     if (want.reasonStartsWith && !String(record.reason).startsWith(want.reasonStartsWith)) {
       failures.push(`${at} reason ${record.reason}`);
       console.log(` FAIL  ${at} reason: ${record.reason} (expected it to start with ${want.reasonStartsWith})`);
+    } else if (want.reasonIn) {
+      if (!want.reasonIn.includes(record.reason)) {
+        failures.push(`${at} reason ${record.reason}`);
+        console.log(` FAIL  ${at} reason: ${record.reason} (expected one of ${want.reasonIn.join(", ")})`);
+      } else {
+        console.log(`  ok   ${at} reason: ${record.reason}`);
+      }
     } else {
       console.log(`  ok   ${at} reason: ${record.reason}`);
     }

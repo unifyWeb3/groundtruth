@@ -8,10 +8,10 @@ The build, in order, with what each stage produced and how it was checked.
 measurement, the attribution, the SLA state machine, the ledger and the
 protocol-native getters.
 
-Checked by 53 direct-mode tests, by the Studio linter over RPC (0 errors) and
+Checked by 71 direct-mode tests, by the Studio linter over RPC (0 errors) and
 by compiling against the live GenVM runner.
 
-The attribution protocol changed twice here, both times because the live
+The attribution protocol changed four times here, each time because the live
 network found something the tests did not:
 
 1. **The first version asked the model for everything.** On the live network
@@ -27,9 +27,17 @@ network found something the tests did not:
    fix was to accept the conservative outcome: the failure is recorded
    without blame, and it counts against coverage rather than against the
    provider's uptime.
+3. **The third version still blamed a provider with no evidence at all.** A
+   failing endpoint with no incident feed produced `PROVIDER_FAULT`, and a
+   feed that answered with an error was read as if it were a document. The
+   fix was the rule the project is named for: **no evidence, no blame**.
+4. **The fourth version accepted a real quote about another day.** The model
+   quoted a three-month-old incident out of the provider's incident archive,
+   and the contract published it. The fix was to date the receipt it accepts:
+   a quote has to be about the present, not merely present in the feed.
 
-Both changes are in the test suite now, with the reason written next to the
-test.
+All four changes are in the test suite now, with the reason written next to
+the test.
 
 ## Stage B - the tooling
 
@@ -56,26 +64,38 @@ no wallet; writes drive `window.ethereum` directly, because `genlayer-js`
 exports no wallet helper.
 
 The console re-derives every published number in the browser and shows
-whether it matches the contract. 16 tests pin that second implementation of
+whether it matches the contract. 21 tests pin that second implementation of
 the accounting to the contract's rules.
 
 ## Stage D - the live run
 
-**Done.** Eight services registered against the deployed contract, ten checks
-run against real public endpoints, and the rate limit demonstrated.
+**Done.** Ten services registered against the deployed contract, checks run
+against real public endpoints, and the rate limit demonstrated.
 
 The live run covers every path the contract has:
 
-| Check | What it exercises | Outcome |
+| Service | What it exercises | Outcome |
 | --- | --- | --- |
 | JSONPlaceholder | The JSON content assertion | `UP` |
 | example.com | The marker content assertion | `UP` |
 | GitHub API, missing repository | `expected_status = 404` | `UP` |
-| httpbin 503, no feed | The provider-fault path, warning then breach | `DOWN PROVIDER_FAULT`, state 3 |
-| httpbin 503, Postman's status API | The structured status protocol | `DOWN PROVIDER_FAULT`, quote "All Systems Operational" |
-| httpbin 503, Postman's status page | The model reads the page and cites it | `DOWN PROVIDER_FAULT`, quote "All Systems Operational" |
-| httpbin 503, Postman's incident history | A feed with nothing citable | `DOWN UNVERIFIABLE`, no blame |
+| Postman Echo 503, Postman's status API | The structured status protocol | `DOWN PROVIDER_FAULT`, quote "All Systems Operational", warning then breach, credit 3000 bps |
+| Postman Echo 503, no feed | No evidence, so no blame | `DOWN UNVERIFIABLE`, no receipt |
+| Postman Echo 503, a feed that answers with an error | A broken feed is not evidence | `DOWN UNVERIFIABLE`, no receipt |
+| Postman Echo 503, Postman's status page | The model reads the page and cites it | `DOWN PROVIDER_FAULT`, quote "All Systems Operational", warning then breach, credit 3000 bps |
+| Postman Echo 503, Postman's incident history | The archive: real sentences about another day | `DOWN UNVERIFIABLE`, no receipt |
 | An `.invalid` host | The unreachable path | `UNVERIFIABLE` |
+| Postman Echo 503, a feed that changes per request | The validators cannot corroborate a page that moved | `DOWN UNVERIFIABLE`, no receipt |
+
+The failing endpoint is Postman Echo, which is Postman's own public service,
+and the feed paired with it is Postman's own status page. That matters: the
+first live run paired a failing endpoint with a status feed published by a
+different provider, and the model was right to be cautious about it.
+
+Two services carry a published SLA credit: the one measured against the
+machine-readable status feed and the one measured against the rendered status
+page. Each is 3000 bps of the monthly fee, 300000 wei, published by the
+contract for another contract to read. Nothing is escrowed or paid out.
 
 ## Stage E - the documentation and the submission
 
@@ -115,3 +135,67 @@ What was checked, and how:
   no cron job and no background worker, which is why the deployment costs
   nothing to keep alive.
 - **A backend for the console.** It reads the public RPC from the browser.
+
+## The fourth live run
+
+The third live run produced a verdict the design did not want: the failure
+with a machine-readable status feed came back as
+`CONTRADICTED_BY_PROVIDER_STATUS`, and the blame was withheld. The cause was
+a bug the tests could not see. A status feed is tens of kilobytes, and the
+fields that decide the case sit at the end of it - in Postman's summary.json
+the status line is at character 14,344 of 14,370 - while the contract handed
+the model the first 12,000 characters of the page. The model was asked to
+judge a document whose status it had never been shown.
+
+The contract now hands the model the fields that decide the case, in the
+document's own shape, so the leader and the validators read the same
+material. Two regression tests cover it, and both fail when the fix is taken
+out again.
+
+## The fifth live run
+
+The fourth live run produced a verdict that was worse than a withheld one,
+because it looked right. The contract was pointed at the provider's incident
+**archive**, and the model quoted a real sentence out of it - a database
+incident from three months earlier - as the explanation for a failure that
+was happening now.
+
+Every check the contract had passed. The quote really was in the feed. The
+validators really did find it in their own copy. And it was still about
+another day. A quote proves that a sentence exists; it does not by itself
+prove that the sentence is about now.
+
+That run had a second problem of its own - it paired the failing endpoint
+with another provider's feed, which is not evidence about that endpoint - and
+that was fixed at the same time. The two changes are worth separating, so
+the claim below is stated carefully: the archive's date was the problem the
+freshness rule addresses, and the pairing was a different problem. The rule
+is therefore covered by the test suite and not by the live evidence, and the
+documentation says so rather than implying the live run proved it.
+
+So the contract now dates the receipt it accepts. It reads the dates out of
+the feed, finds the one belonging to the entry the quote comes from, and
+refuses a verdict whose receipt is older than a week (`STALE_EVIDENCE`). A
+date in the future is refused as well (`EVIDENCE_NOT_CURRENT`), because a
+plan does not explain a failure that is happening now - the same rule the
+structured path already applies to a maintenance window that is only scheduled
+for later.
+
+The rule refutes staleness rather than proving currency. A feed that dates
+nothing - a rendered status page whose current banner carries no timestamp -
+gives the contract no ground to refuse it on, and a quote out of it still
+stands. That is the honest limit of the mechanism.
+
+The rule applies to the unstructured path only. On the structured path the
+provider's own machine-readable status is the current claim - "there is an
+open incident" is the provider saying it is happening now - and dating that
+entry would refuse a long-running incident that really is still open.
+
+Five tests cover the rule. Three of them fail when it is taken out again, and
+that was checked rather than assumed.
+
+In the final live run the same archive was measured five times. The model
+abstained every time - `NO_COVERING_INCIDENT`, `NO_MATCHING_INCIDENT`,
+`NO_APPLICABLE_STATUS`, `NO_CURRENT_SERVICE_STATUS` - so every one of those
+failures was recorded without blame and without a receipt. The rule was the
+backstop that did not have to fire.

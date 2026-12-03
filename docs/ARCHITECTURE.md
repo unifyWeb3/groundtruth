@@ -44,7 +44,7 @@ agreed on.
 
 ## The contract
 
-`contracts/groundtruth.py`, one file, roughly 1,150 lines.
+`contracts/groundtruth.py`, one file, roughly 1,300 lines.
 
 ### Storage
 
@@ -100,8 +100,8 @@ be an outage, which would be a lie about half the APIs in the world.
 4. `gl.eq_principle.strict_eq(derive_status)` puts that derivation to the
    validators. If they do not all reach the same answer, the transaction ends
    undetermined and nothing is recorded.
-5. If the status is `DOWN` and a status feed is configured, the failure is
-   attributed (below). Without a feed, the failure is a provider fault.
+5. If the status is `DOWN`, the failure is attributed (below). Without a feed,
+   or with a feed that cannot be read, the failure is recorded without blame.
 6. The accounting runs. It is deterministic and happens after consensus.
 7. The record is appended to the ledger with a digest.
 
@@ -111,24 +111,37 @@ This is the part that needed the most care, and the part that changed twice
 because the live network found problems the tests did not.
 
 **Layer 1 - the provider's machine-readable status.** A Statuspage-compatible
-feed publishes an overall `status.indicator` and the incidents and
-maintenance windows that are still open. Those are facts:
+feed publishes an overall `status.indicator` and the incidents and maintenance
+windows that are still open. Those are facts:
 
-| Indicator | Open windows | Verdict |
-| --- | --- | --- |
-| `none` | - | `PROVIDER_FAULT`. The provider publishes that nothing is wrong, so the failure is unannounced. |
-| anything else | a scheduled or in-progress maintenance | `PLANNED`. The provider announced the work in advance. |
-| anything else | an open incident, no maintenance | `PROVIDER_FAULT`. Something is announced, but it is not planned work. |
+| What the provider announces | Verdict |
+| --- | --- |
+| An open **incident**, whatever its own status says (`in_progress` included) | `PROVIDER_FAULT`. The provider is in an incident. |
+| A maintenance window `in_progress` or `verifying` | `PLANNED`. The provider scheduled the work and it is happening. |
+| An incident **and** a maintenance in progress | Nobody is blamed: the feed is ambiguous (`AMBIGUOUS_PROVIDER_STATUS`). |
+| Nothing open, and the indicator is `none` | `PROVIDER_FAULT`. The provider publishes that nothing is wrong, so the failure is unannounced. |
+| The indicator is `maintenance` | `PLANNED`. |
 
-The model cannot contradict this. If it reaches a different conclusion, the
-failure is recorded as unattributed with the reason code
-`CONTRADICTED_BY_PROVIDER_STATUS`: nobody is blamed for a disagreement.
+A maintenance that is only *scheduled* for later does not excuse a failure
+that is happening now, and a resolved incident explains nothing.
+
+The model cannot contradict this. If it reaches a different conclusion - and
+`UNVERIFIABLE` counts as a different conclusion - the failure is recorded as
+unattributed with the reason code `CONTRADICTED_BY_PROVIDER_STATUS`: nobody
+is blamed for a disagreement. The reason code the model supplies is kept only
+if it looks like a code (`[A-Z0-9_]{1,40}`); otherwise the contract uses its
+own.
 
 **Layer 2 - the quote.** Whatever the verdict, the leader has to cite a piece
 of the feed. The quote is checked in the leader's own copy before it is
 published, and the validators look for it in their own copy. A quote that is
 not really there is not accepted, so a leader cannot assert evidence it does
 not have.
+
+On a structured feed the quote is bound to the entry that supports the
+verdict: a maintenance window for `PLANNED`, an open incident for
+`PROVIDER_FAULT`, and the provider's own status line when nothing is open. It
+is never bound to the model's wording.
 
 **The page is canonicalized first.** Status pages are HTML or RSS. The model
 is shown the words, not the markup: in GitHub's status page the current status
@@ -139,17 +152,76 @@ by the validators, so a quote copied off the visible page is found in their
 copy too. A 173 KB HTML page becomes 22 KB of text and the status line moves
 from character 55,853 to character 4,678.
 
-**The feed is fenced.** It is passed to the model as untrusted data, with an
-explicit instruction to ignore anything in it that looks like an instruction.
-That is defence in depth; the quote protocol is the defence.
+The minimum length of a quote is checked **after** the canonicalization, not
+before: eight punctuation marks and one letter normalize to a single
+character, and a single character is present in every page there is.
+
+**The evidence has to be about the present.** A quote is evidence for a claim
+about *now*, so a quote about another day is not evidence for this one. The
+contract reads the dates out of the feed, finds the one that belongs to the
+entry the quote comes from, and refuses a verdict whose receipt is older than
+a week (`STALE_EVIDENCE`). A date in the future is refused as well
+(`EVIDENCE_NOT_CURRENT`): a plan does not explain a failure that is happening
+now, which is the same rule the structured path applies to a maintenance
+window that is only scheduled for later.
+
+The rule refutes staleness rather than proving currency. A feed that dates
+nothing - a rendered status page whose current banner carries no timestamp -
+gives the contract no ground to refuse it on, and a quote out of it still
+stands. Both the leader and the validators apply the rule, each in its own
+copy of the feed, so a feed that changes between the two fetches cannot smuggle
+an old entry past the check.
+
+The rule applies to the unstructured path only. On the structured path the
+provider's own machine-readable status *is* the current claim: "there is an
+open incident" is the provider saying it is happening now, and dating that
+entry would refuse a long-running incident that really is still open.
+
+This is the fourth hole the live network found, and the subtlest one: the
+quote was real. It was really in the feed, the validators really found it in
+their own copy, and it was published as the explanation for a failure that was
+happening now. It was an incident from three months earlier, quoted out of the
+provider's incident archive.
+
+**An injected instruction is not evidence.** A page can try to talk to the
+model instead of describing a service. Before an unstructured feed reaches the
+model, every sentence that addresses the model is removed
+(`_injected_segments`), and a feed that carries such a sentence is not used
+at all: there is no way to tell an announcement from an instruction on it, so
+nobody is blamed (`FEED_CONTAINS_INSTRUCTIONS`). On a structured feed the
+direction is decided by the provider's own fields, so an injected sentence
+cannot change the verdict.
 
 **The degradation is part of the protocol.** A validator that cannot confirm
-a *conclusion* rejects it, and the transaction ends undetermined: no blame is
-published. A validator that cannot confirm an *absence of a conclusion*
-accepts it, and the failure is recorded without blame. This distinction was
-learned the hard way: the first live run lost a verified HTTP 503 measurement
-because the model could not cite a conclusion, and the validators threw the
-whole transaction away with it.
+a *conclusion* rejects it. The contract catches that and records the failure
+**without blame** (`ATTRIBUTION_NOT_CORROBORATED`), so the measurement every
+validator agreed on survives. A validator that cannot confirm an *absence of a
+conclusion* accepts it. Either way, a failure to prove blame never turns a
+measurement into a success, and never counts against the provider's uptime.
+This distinction was learned the hard way: the first live run lost a verified
+HTTP 503 measurement because the model could not cite a conclusion, and the
+validators threw the whole transaction away with it.
+
+**No evidence, no blame.** The four cases in which nobody is blamed are all
+decided before the model is asked anything:
+
+| Case | Reason code |
+| --- | --- |
+| No feed configured | `NO_STATUS_FEED` |
+| The feed cannot be fetched | `STATUS_FEED_UNAVAILABLE` |
+| The feed answers with an error | `STATUS_FEED_HTTP_<code>` |
+| The feed is empty | `STATUS_FEED_EMPTY` |
+| The evidence the model cited is about another day | `STALE_EVIDENCE` |
+| The evidence the model cited is about a plan for later | `EVIDENCE_NOT_CURRENT` |
+
+A feed that answers with an error is refused on purpose: it can still carry a
+stale document, and a stale document is not evidence about the provider's
+present state.
+
+The last two cases are the ones the live run found: the first four are decided
+before the model is asked anything at all, and the last two are decided on the
+model's answer. All of them leave the same thing behind: the failure is
+recorded, nobody is blamed, and it counts against the coverage figure.
 
 ### The accounting
 
@@ -164,13 +236,28 @@ whole transaction away with it.
 billable   = up + fault + planned
 uptime_bps = up * 10000 // billable
 coverage_bps = (total - unverifiable) * 10000 // total
-enough_evidence = total >= min_checks and coverage_bps >= min_coverage_bps
+enough_evidence = billable > 0 and billable >= min_checks and coverage_bps >= min_coverage_bps
 credit_bps = min(max_credit_bps, (target - uptime) * credit_bps_per_point // 100)
 ```
 
 If there is not enough evidence, the contract publishes **no verdict and no
 credit**. That is the honest answer: a contract that has measured twice is
 not entitled to say anything about a 99.99% SLA.
+
+`min_checks` counts **conclusive** checks only. A check that could not be
+reached, and a failure that could not be attributed, is not a measurement of
+the service: it counts against coverage, and it does not count towards the
+minimum. A run of failures that nobody could be blamed for therefore never
+buys a verdict.
+
+Wei amounts are published twice: as a JSON number, and as an exact decimal
+string (`monthly_fee_wei_str`, `credit_amount_wei_str`). A JSON number is an
+IEEE-754 double in every reader, so a fee above 2^53 wei would not survive
+the trip. The console does the arithmetic with `BigInt`.
+
+The ledger is shared, so one service cannot take all of it: a service may hold
+at most `max(10, max_checks_total // 10)` records. The rate limit and the
+transaction fee bound how fast the ledger can be spent.
 
 ### The getters
 
@@ -205,9 +292,11 @@ in the product are one bar and one number.
 | --- | --- |
 | `scripts/deploy.mjs` | Compiles against the live runner, deploys, records the address and the transaction. |
 | `scripts/live-demo.mjs` | Runs the real flows against the deployed contract and writes `evidence/live-runs.json`. |
-| `scripts/check-live.mjs` | Re-derives every published number from the public RPC without a wallet and exits non-zero if anything disagrees. |
+| `scripts/check-live.mjs` | Re-derives every published number from the public RPC without a wallet and exits non-zero if anything disagrees. It also checks the recorded protocol outcomes - who was blamed, who was not, and what each record carries. |
 | `scripts/lint.mjs` | Lints the contract with the Studio linter over RPC. |
 | `scripts/call.mjs` | Calls any view method from the command line. |
+| `scripts/check_submission.py` | Measures the Portal submission text against the Portal's own limits and checks the URLs it carries. |
+| `scripts/check_live_site.py` | Opens the deployed console in a real browser and checks it against the live contract. |
 | `scripts/lib/check_runner.py` | Compiles the contract against the live GenVM runner. |
 
 `scripts/lib/client.mjs` holds the shared parts: the environment loader, the

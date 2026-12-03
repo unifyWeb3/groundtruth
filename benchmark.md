@@ -135,7 +135,8 @@ promise:
    there is not published.
 3. **The provider's machine-readable status decides the direction.** The model
    supplies wording, not the verdict. A model that disagrees with the
-   provider's own status gets neither side's claim published.
+   provider's own status gets neither side's claim published: the failure is
+   recorded without blame.
 4. **Coverage is published.** It is the number that says how conclusive the
    measurements were, and it is what keeps the credit from being paid on a
    thin record.
@@ -145,6 +146,10 @@ promise:
 7. **The rate limit is proven live** - three concurrent transactions from
    three accounts, exactly one accepted and two refused - because a check
    costs the dependency a request from every validator.
+8. **No evidence, no blame.** A failure with no incident feed, with a feed
+   that cannot be read, or with a feed the model reads differently from the
+   provider's own fields is recorded **without** a receipt and is never
+   counted against the provider's uptime. It counts against coverage.
 
 ## 5. What Groundtruth is not competing with
 
@@ -188,3 +193,88 @@ They are recorded in `decision.md` §5a and in `PRD.md` §3:
 The second and third are also the two points where Groundtruth differs from
 the SLA-credit projects in §4a. The design was changed by evidence, and the
 difference is the evidence.
+
+## 8. A third correction, after the second live run
+
+The second live run showed the remaining hole: the contract still blamed a
+provider when there was **no evidence at all**. A failing endpoint with no
+incident feed produced `PROVIDER_FAULT`, and a feed that answered with an
+error was read as if it were a document. Both are wrong. "The provider is at
+fault" is a claim about the provider, and without a feed there is nothing to
+support it.
+
+The rule is now **no evidence, no blame**, and it is decided before the model
+is asked anything:
+
+| Case | Verdict | Reason code |
+| --- | --- | --- |
+| No feed configured | `UNVERIFIABLE` | `NO_STATUS_FEED` |
+| The feed cannot be fetched | `UNVERIFIABLE` | `STATUS_FEED_UNAVAILABLE` |
+| The feed answers with an error | `UNVERIFIABLE` | `STATUS_FEED_HTTP_<code>` |
+| The feed is empty | `UNVERIFIABLE` | `STATUS_FEED_EMPTY` |
+| The model reads a structured feed differently from the provider's own fields | `UNVERIFIABLE` | `CONTRADICTED_BY_PROVIDER_STATUS` |
+| The feed carries an instruction instead of an announcement | `UNVERIFIABLE` | `FEED_CONTAINS_INSTRUCTIONS` |
+
+An unattributed record never carries a quote: a quote is evidence for a
+conclusion, and there is no conclusion here. The failure is still in the
+ledger, it still lowers the coverage figure, and it still never counts
+against the provider's uptime.
+
+This is the same difference from §4a, one level deeper: SLAWatch fails closed
+and loses the measurement; Groundtruth fails closed on **blame** and keeps the
+measurement. A reader can tell "the provider was down" apart from "we could
+not find out", and neither is dressed up as the other.
+
+## 9. A fourth correction, after the fourth live run
+
+The fourth live run found the subtlest hole of all, and the one that is worth
+naming in a benchmark rather than a footnote. The model was pointed at the
+provider's incident *archive* and quoted a real sentence out of it - a
+database incident from three months earlier - and the contract published it as
+the explanation for a failure that was happening now.
+
+Every check the contract had passed. The quote was really in the feed, the
+validators really found it in their own copy, and the verdict was still
+about another day. A quote proves that a sentence exists; it does not by
+itself prove that the sentence is about now.
+
+So the contract now dates the receipt it accepts. It reads the dates out of
+the feed, finds the one belonging to the entry the quote comes from, and
+refuses a verdict whose receipt is older than a week. A date in the future is
+refused as well, because a plan does not explain a failure that is happening
+now - the same rule the structured path applies to a maintenance window that
+is only scheduled for later.
+
+The rule refutes staleness rather than proving currency. A feed that dates
+nothing - a rendered status page whose current banner carries no timestamp -
+gives the contract no ground to refuse it on, and a quote out of it still
+stands. That is the honest limit of the mechanism: it catches evidence that
+is demonstrably about another day, and it does not claim to catch evidence
+about no day in particular.
+
+The rule applies to the unstructured path only. On the structured path the
+provider's own machine-readable status *is* the current claim - "there is an
+open incident" is the provider saying it is happening now - and dating that
+entry would refuse a long-running incident that really is still open.
+
+Against the field, this is the third layer of the same idea:
+
+| Layer | What it refuses | Who decides |
+| --- | --- | --- |
+| The provider's own status | A model that contradicts the provider's machine-readable fields | The provider |
+| The quote | A leader that asserts evidence it does not have | The validators, in their own copy |
+| The date | Evidence about another day | The feed's own timestamps |
+
+None of the three is the model. That is the point of the product: the model
+reads the page, and three checks that are not the model decide whether what
+it said may be published.
+
+What the live evidence shows, and what it does not, is worth being exact
+about. The final run measured the provider's incident archive five times.
+Every one of those five failures was recorded without blame and without a
+receipt - the model read the archive, saw that none of it was about the
+present, and abstained. The freshness rule was the backstop that did not have
+to fire. So the *behaviour* is proven live and the *rule* is proven by the
+test suite, three of whose cases fail when the rule is taken out again. Both
+halves are stated, because a project that claims a rule is live-proved when
+it is not has already lost the thing it was selling.

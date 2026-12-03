@@ -8,8 +8,8 @@
 | Chain ID | 61999 |
 | RPC | `https://studio.genlayer.com/api` |
 | Explorer | <https://explorer-studio.genlayer.com> |
-| Contract | [`0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982`](https://explorer-studio.genlayer.com/address/0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982) |
-| Deploy transaction | [`0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476`](https://explorer-studio.genlayer.com/tx/0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476) |
+| Contract | [`0x41A6b809028d6606df2E2a5CD6e4E4D2f3A55488`](https://explorer-studio.genlayer.com/address/0x41A6b809028d6606df2E2a5CD6e4E4D2f3A55488) |
+| Deploy transaction | [`0x762619bef620c29dc0aa0f13d211f6f3209a5e468d00b16bd017776e461ad86e`](https://explorer-studio.genlayer.com/tx/0x762619bef620c29dc0aa0f13d211f6f3209a5e468d00b16bd017776e461ad86e) |
 | Constructor | `max_checks_total = 1000` |
 | Deployed by | `0x81826E58Df90D1da81a7E07437208563509b71af` (a throwaway key, gitignored) |
 

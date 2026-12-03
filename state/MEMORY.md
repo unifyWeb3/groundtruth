@@ -19,19 +19,19 @@ planned.
 | | |
 | --- | --- |
 | Network | GenLayer Studionet, chain 61999 |
-| Contract | `0x77d970EBc55d4e02b95DcfA8D4B4259Dbcb3F982` |
-| Deploy transaction | `0x49ede442432787ec2d2ea33cd8176c8eda06c1497748e16542283dda59b53476` |
+| Contract | `0x41A6b809028d6606df2E2a5CD6e4E4D2f3A55488` |
+| Deploy transaction | `0x762619bef620c29dc0aa0f13d211f6f3209a5e468d00b16bd017776e461ad86e` |
 | Fallback network | Studio Next, chain 61997 |
 | Console | <https://groundtruth-oxunify.vercel.app> (Vercel, static, no server) |
 | Repository | <https://github.com/unifyWeb3/groundtruth> (public, branch `master`) |
-| Live evidence | 21 transactions, 11 ledger records, 8 services |
+| Live evidence | see `evidence/live-runs.json` - 30 transactions, 18 ledger records, 10 services |
 
 ## What is verified
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Contract tests | `python3 -m pytest tests/test_groundtruth.py -q` | 53 passed |
-| Console tests | `npm --prefix web run test` | 16 passed |
+| Contract tests | `python3 -m pytest tests/test_groundtruth.py -q` | 71 passed |
+| Console tests | `npm --prefix web run test` | 21 passed |
 | Contract lint | `node scripts/lint.mjs` | 0 errors |
 | Console typecheck | `npm --prefix web run typecheck` | clean |
 | Console build | `npm run build` (reads `deployments/studionet.json`) | succeeds |
@@ -60,13 +60,26 @@ The full suite is `npm run verify` (lint, tests, build).
 6. **The feed is canonicalized before the model sees it.** HTML and RSS are
    stripped to their visible text, because the evidence often sits far outside
    a raw slice of the markup.
-7. **`expected_status` is part of the policy.** A 404 that was promised is a
+7. **The model is shown the fields that decide the case.** On a structured
+   feed the contract projects the overall status, the open incidents, the open
+   maintenance windows and the components that are not operational into the
+   document's own shape; on a long unstructured page it puts the status-like
+   sentences in front of the excerpt. The live run found that the status line
+   in Postman's `summary.json` sits at character 14,344 of 14,370, and a raw
+   slice hid it.
+8. **The evidence has to be about the present.** The contract dates the
+   receipt it accepts and refuses one that is older than a week
+   (`STALE_EVIDENCE`) or dated for later (`EVIDENCE_NOT_CURRENT`). The live
+   run found the hole: the model quoted a real three-month-old incident out
+   of the provider's incident archive. The rule refutes staleness rather than
+   proving currency - a feed that dates nothing is not shown to be stale.
+9. **`expected_status` is part of the policy.** A 404 that was promised is a
    healthy answer.
-8. **The contract holds no funds.** The credit entitlement is a published
-   number another contract can read.
-9. **The console reads without a wallet** and re-derives the contract's
-   arithmetic in the browser.
-10. **The product patterns came from `steward`**, rebuilt in a different
+10. **The contract holds no funds.** The credit entitlement is a published
+    number another contract can read.
+11. **The console reads without a wallet** and re-derives the contract's
+    arithmetic in the browser.
+12. **The product patterns came from `steward`**, rebuilt in a different
     domain with no code, naming or branding taken. The credit is in the
     README.
 
@@ -103,8 +116,14 @@ The full suite is `npm run verify` (lint, tests, build).
 
 - No provider had an active maintenance window during the live run, so the
   `PLANNED` path is covered by tests and not by live evidence.
+- The freshness rule is covered by tests and not by live evidence. In the
+  final run the model abstained on the incident archive five times out of
+  five, so the rule never had to fire.
 - A check takes 45-90 seconds. It is not a fast call.
 - The measurement is only as good as the endpoint that was checked.
+- The freshness rule catches evidence that is demonstrably dated to another
+  day. It cannot catch an undated quote that happens to sit next to a dated
+  entry - the contract can refute staleness, not prove currency.
 - The SLA-credit lane is occupied (SLA Uptime Credit Console, SLA Court,
   UptimeProof, SLAWatch). `benchmark.md` §4a says so honestly and lists
   where Groundtruth differs.
