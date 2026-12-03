@@ -204,3 +204,50 @@ abstained every time - `NO_COVERING_INCIDENT`, `NO_MATCHING_INCIDENT`,
 `NO_APPLICABLE_STATUS`, `NO_CURRENT_SERVICE_STATUS` - so every one of those
 failures was recorded without blame and without a receipt. The rule was the
 backstop that did not have to fire.
+
+## The last pass - reading the claims the way a judge would
+
+Before the submission, the judge-facing documents were read the way a judge
+would read them: looking for a claim the code or the ledger does not
+support. Several were found, and each one was corrected rather than
+defended.
+
+- The PRD said a service with too little evidence has the state `UNKNOWN`.
+  It does not: the verdict is `INSUFFICIENT_EVIDENCE` and the published
+  credit is 0, and the SLA state keeps whatever the last check set. The live
+  ledger shows `WARNING` for four services whose coverage is 0.
+- The PRD described a check-runner screen and a receipt export. Neither
+  exists. The console has five screens, and the transaction lifecycle is
+  shown for the registration write.
+- One live record was given a cause the ledger does not show. Record #13
+  was the model's own abstention (`NO_INFO`), not a validator
+  non-corroboration. The non-corroboration path was never reached live, and
+  is now named as test-only everywhere it is described.
+- The ledger cap was described as protection. It is terminal: one owner can
+  register ten services and fill it, and after that no service can be
+  measured again. It is now stated as a limitation, in the PRD, the
+  architecture, the README and the checkpoint.
+- The published SLA state was described as if it latched. It does not: it
+  is the classification of the latest check, so an unattributed failure
+  after a breach returns the service to `WARNING`.
+- The console's reason-code map carried four codes the contract cannot emit
+  and was missing one it can. It now carries exactly the contract's
+  vocabulary.
+- The console's sample measurements still taught the retired behaviour - a
+  failing endpoint with no incident feed came out as `PROVIDER_FAULT` and a
+  breach. The fixtures now show what the contract does: no feed, no blame.
+- The cost document quoted timing bands that nothing in the repository could
+  reproduce. `scripts/measure-timing.mjs` now measures them from the chain's
+  own timestamps and writes `evidence/timings.json`; the same run records
+  the sender of every transaction, so the rate-limit proof can be checked
+  from the evidence file instead of taken on trust.
+- The Portal scoring arithmetic derived the category ceiling from the base
+  formula, which does not follow from it. The two are now stated as what
+  they are: a base expression and a separate cap.
+
+Every correction above makes the claim true rather than removing the claim.
+Afterwards the suite was re-run (71 contract tests, 21 console tests, lint
+clean, build clean), the console was rebuilt, redeployed from the commit
+that fixes all of this, and re-checked in a real browser against the live
+contract. The `v1.0` tag points at that commit, and its annotation names
+the Vercel deployment built from it.

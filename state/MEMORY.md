@@ -106,10 +106,7 @@ The full suite is `npm run verify` (lint, tests, build).
 
 ## What is left to do
 
-1. Tag `v1.0` on the final commit and push the tag. The tag's annotation
-   names the Vercel deployment built from that commit, the contract address
-   and the deploy transaction.
-2. The Portal form still needs the launch post: paste the published X post
+1. The Portal form still needs the launch post: paste the published X post
    URL into `demo_video_url` and into the links in
    `docs/PORTAL_SUBMISSION.md`. Everything else in that file is filled in and
    measured against the Portal's own limits.
@@ -124,6 +121,8 @@ The full suite is `npm run verify` (lint, tests, build).
 - The check that the deployment is the tested one: fetch `/` and the three
   files under `/assets/`, and compare their SHA-256 with `web/dist/assets/`.
   They must match byte for byte.
+- The `v1.0` tag is pushed, and points at the commit the live console was
+  built from.
 
 ## Known limitations
 

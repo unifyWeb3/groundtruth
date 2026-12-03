@@ -85,6 +85,7 @@ deployment it is about to produce.
 | `dpl_FQwKLg5ypGc4Fkp9VPdTUUR92bbo` | `b15d437` - the final live run against the final contract | `READY` |
 | `dpl_2CtHcEpybtamKi94vhXE6gngJPcb` | `b15d437` - the same commit, deployed again with the production alias | `READY` |
 | `dpl_5ZecRoYUX6Tgxh9TR52CuXyqFLRF` | `03e0c12` - the documentation and console corrections | `READY` |
+| `dpl_6qnFe2rgbm9JeJdpQdv3pKjCCaRo` | `1b1c3fb` - the deployment record | `READY` |
 
 The live deployment is the newest production deployment for the project; the
 one built from the tagged commit is named in the tag's annotation.
