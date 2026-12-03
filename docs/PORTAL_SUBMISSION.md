@@ -96,7 +96,7 @@ Ten live dependencies with their measured state, the decision pipeline and ledge
 ### Verification outcome (`verification_outcome`)
 
 ```
-Verified on Studionet (61999), contract 0x41A6b809028d6606df2E2a5CD6e4E4D2f3A55488: 30 transactions, 18 records, 10 services. Records 5-6 and 9-10: Postman Echo 503 -> DOWN / PROVIDER_FAULT, quote "All Systems Operational", warning, breach, credit 3000 bps. Records 7, 8, 11, 13, 15-18: no feed, broken feed, archive (5 checks), changing feed -> measured, no blame, no receipt. Record 12: unreachable -> UNVERIFIABLE. Rate limit: 3 concurrent transactions, 3 accounts, 1 accepted, 2 refused.
+Verified on Studionet (61999), contract 0x41A6b809028d6606df2E2a5CD6e4E4D2f3A55488: 30 transactions, 18 records, 10 services. Records 5-6 and 9-10: Postman Echo 503 -> DOWN / PROVIDER_FAULT, quote "All Systems Operational", warning, breach, credit 3000 bps. Records 7, 8, 11, 13, 15-18: no feed, broken feed, archive, changing feed -> no blame, no receipt. Record 12: unreachable -> UNVERIFIABLE. Rate limit: 3 transactions, 3 accounts, 1 accepted, 2 refused. Freshness, PLANNED: test-only.
 ```
 
 ### Instructions (the steps)
@@ -174,7 +174,7 @@ in the links above.
 ```
 Groundtruth is live on GenLayer.
 
-An Intelligent Contract that measures whether the services your protocol depends on actually behave as their owners claim - and when they do not, decides whether it was the provider's fault or work they announced in advance.
+An Intelligent Contract that measures whether the services your protocol depends on actually behave as their owners claim - and when they do not, decides whether the provider's own status fields announce an incident, or announce work they did in advance.
 
 The model does not get to blame anyone. The provider's own status decides the verdict; a quote the validators find in their own copy of the page binds it to the evidence; and the receipt has to be about the present. If blame cannot be proven, the failure is still recorded - with no blame - and counts against coverage, not against uptime.
 
