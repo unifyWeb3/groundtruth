@@ -503,6 +503,105 @@ def test_structured_verdict_does_not_need_the_model(direct_vm, direct_deploy):
     assert record["quote"] == "All Systems Operational"
 
 
+def test_the_model_is_shown_the_status_fields_wherever_they_sit(direct_vm, direct_deploy):
+    """The evidence has to reach the model, whatever its position in the page.
+
+    In a real status feed the overall status sits at the very end: in
+    Postman's summary.json the status line is at character 14,344 of 14,370.
+    A raw slice of the page ends before it, so the model would be asked to
+    judge a document whose status it had never been shown - and it would
+    abstain, and nobody would be blamed.
+
+    The contract hands the model the fields that decide the case, so the
+    first mock below - which only matches when the provider's status line is
+    in the prompt - is the one that answers.
+    """
+    components = ",".join(
+        json.dumps({"id": f"c{index}", "name": f"Component {index}", "status": "operational"})
+        for index in range(300)
+    )
+    document = (
+        '{"page":{"name":"Example"},"components":['
+        + components
+        + '],"status":{"indicator":"none","description":"All Systems Operational"},'
+        + '"incidents":[],"scheduled_maintenances":[]}'
+    )
+    assert len(document) > 12000, "the status has to be past the cut for this test to mean anything"
+
+    gt = deploy(direct_deploy)
+    register(gt, direct_vm, direct_vm.sender)
+    direct_vm.mock_web(SERVICE_RE, {"status": 503, "body": "unavailable"})
+    direct_vm.mock_web(STATUS_RE, {"status": 200, "body": document})
+    # The first mock only matches when the provider's status fields are in the
+    # prompt. The second one catches every other prompt and abstains.
+    direct_vm.mock_llm(
+        '"indicator":"none"',
+        statuspage_payload(
+            "PROVIDER_FAULT", "PROVIDER_REPORTS_NO_INCIDENT", "All Systems Operational"
+        ),
+    )
+    direct_vm.mock_llm("(?s).*", statuspage_payload("UNVERIFIABLE", "UNSURE", ""))
+
+    record = json.loads(gt.run_check(1))
+
+    assert record["attribution"] == "PROVIDER_FAULT"
+    assert record["quote"] == "All Systems Operational"
+    assert direct_vm.run_validator() is True
+
+
+def test_a_long_page_puts_the_status_sentence_in_front_of_the_excerpt(
+    direct_vm, direct_deploy
+):
+    """An unstructured page can be longer than the excerpt the model is shown.
+
+    The sentence that decides the case can be past the cut, so the contract
+    puts the sentences that look like a status statement in front of it. The
+    verdict still has to stand on a quote that is really in the page, and the
+    validators check the quote in their own copy of the whole page.
+    """
+    filler = "<p>Historical chart for the last ninety days.</p>" * 400
+    document = (
+        "<html><body><div class='nav'>Home Subscribe Sign in</div>"
+        + filler
+        + "<h2>Everything is operational right now</h2>"
+        + "</body></html>"
+    )
+
+    gt = deploy(direct_deploy)
+    register(gt, direct_vm, direct_vm.sender)
+    direct_vm.mock_web(SERVICE_RE, {"status": 503, "body": "unavailable"})
+    direct_vm.mock_web(STATUS_RE, {"status": 200, "body": document})
+    # The first mock only matches when the status sentence is in the prompt.
+    direct_vm.mock_llm(
+        "Everything is operational right now",
+        llm_payload(
+            {
+                "verdict": "PROVIDER_FAULT",
+                "reason_code": "ALL_SYSTEMS_OPERATIONAL",
+                "incident_id": "",
+                "quote": "Everything is operational right now",
+            }
+        ),
+    )
+    direct_vm.mock_llm(
+        "(?s).*",
+        llm_payload(
+            {
+                "verdict": "UNVERIFIABLE",
+                "reason_code": "UNSURE",
+                "incident_id": "",
+                "quote": "",
+            }
+        ),
+    )
+
+    record = json.loads(gt.run_check(1))
+
+    assert record["attribution"] == "PROVIDER_FAULT"
+    assert record["quote"] == "Everything is operational right now"
+    assert direct_vm.run_validator() is True
+
+
 def test_quote_matching_survives_punctuation_and_case(direct_vm, direct_deploy):
     gt = deploy(direct_deploy)
     register(gt, direct_vm, direct_vm.sender)

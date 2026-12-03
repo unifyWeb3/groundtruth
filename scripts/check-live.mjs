@@ -318,6 +318,228 @@ for (let serviceId = 1; serviceId <= serviceCount; serviceId += 1) {
   check(`${label} get_credit_bps`, creditGetter, credit);
 }
 
+// --------------------------------------------------------------------------- //
+// 4. The protocol's own rules, checked against the ledger
+// --------------------------------------------------------------------------- //
+console.log("\n[4] the expected protocol outcomes");
+//
+// The expectations live here, not in the evidence file. A file that says what
+// it expects would only be checked against itself.
+//
+// The interesting claims are:
+//   * a healthy dependency is UP, including one that answers 404 when 404 is
+//     what it promised;
+//   * a failure with a machine-readable status feed is the provider's fault,
+//     it carries the provider's own words as its receipt, and the second
+//     confirmed failure breaches the SLA and publishes a service credit;
+//   * a failure with no feed, or with a feed that cannot be read, blames
+//     nobody and carries no receipt;
+//   * an unreachable endpoint is unverifiable, not a failure;
+//   * an unattributed record never carries a quote, and a blamed record
+//     always carries one.
+const EXPECTED_SERVICES = [
+  {
+    id: 1,
+    name: "JSONPlaceholder Todo API",
+    feed: "",
+    records: [
+      { status: "UP", attribution: "NONE" },
+      { status: "UP", attribution: "NONE" },
+      // The accepted member of the rate-limit group is a third check here.
+      { status: "UP", attribution: "NONE" },
+    ],
+    state: 1,
+    credit: 0,
+    verdict: "MEASURED",
+  },
+  {
+    id: 2,
+    name: "Example Domain page",
+    feed: "",
+    records: [{ status: "UP", attribution: "NONE" }],
+    state: 1,
+    credit: 0,
+    verdict: "MEASURED",
+  },
+  {
+    id: 3,
+    name: "GitHub API (missing repo, expected 404)",
+    feed: "",
+    records: [{ status: "UP", attribution: "NONE" }],
+    state: 1,
+    credit: 0,
+    verdict: "MEASURED",
+  },
+  {
+    id: 4,
+    name: "Postman Echo (status API)",
+    feed: "https://status.postman.com/api/v2/summary.json",
+    records: [
+      { status: "DOWN", attribution: "PROVIDER_FAULT", reasonStartsWith: "HTTP_503|", quote: "present" },
+      { status: "DOWN", attribution: "PROVIDER_FAULT", reasonStartsWith: "HTTP_503|", quote: "present" },
+    ],
+    state: 3,
+    credit: 3000,
+    verdict: "MEASURED",
+  },
+  {
+    id: 5,
+    name: "Postman Echo (no incident feed)",
+    feed: "",
+    records: [
+      {
+        status: "DOWN",
+        attribution: "UNVERIFIABLE",
+        reasonStartsWith: "HTTP_503|NO_STATUS_FEED",
+        quote: "none",
+      },
+    ],
+    state: 2,
+    credit: 0,
+    verdict: "INSUFFICIENT_EVIDENCE",
+  },
+  {
+    id: 6,
+    name: "Postman Echo (broken incident feed)",
+    feed: "https://postman-echo.com/status/503",
+    records: [
+      {
+        status: "DOWN",
+        attribution: "UNVERIFIABLE",
+        reasonStartsWith: "HTTP_503|STATUS_FEED_",
+        quote: "none",
+      },
+    ],
+    state: 2,
+    credit: 0,
+    verdict: "INSUFFICIENT_EVIDENCE",
+  },
+  {
+    id: 7,
+    name: "Postman Echo (status page)",
+    feed: "https://status.postman.com/",
+    // An unstructured feed: the model reads the page, so the verdict is the
+    // model's - but a verdict may only be published with a receipt.
+    records: [
+      {
+        status: "DOWN",
+        attribution: ["PROVIDER_FAULT", "PLANNED", "UNVERIFIABLE"],
+        reasonStartsWith: "HTTP_503|",
+        quote: "iff-blamed",
+      },
+    ],
+    state: 2,
+    verdict: null,
+  },
+  {
+    id: 8,
+    name: "Postman Echo (incident history)",
+    feed: "https://status.postman.com/history.rss",
+    records: [
+      {
+        status: "DOWN",
+        attribution: ["PROVIDER_FAULT", "PLANNED", "UNVERIFIABLE"],
+        reasonStartsWith: "HTTP_503|",
+        quote: "iff-blamed",
+      },
+    ],
+    state: 2,
+    verdict: null,
+  },
+  {
+    id: 9,
+    name: "Unresolvable host",
+    feed: "",
+    records: [
+      {
+        status: "UNVERIFIABLE",
+        attribution: "NONE",
+        reasonStartsWith: "FETCH_FAILED",
+        quote: "none",
+      },
+    ],
+    state: 0,
+    credit: 0,
+    verdict: "INSUFFICIENT_EVIDENCE",
+  },
+  {
+    id: 10,
+    name: "Postman Echo (feed that changes per request)",
+    feed: "https://httpbin.org/uuid",
+    records: [
+      {
+        status: "DOWN",
+        attribution: ["PROVIDER_FAULT", "PLANNED", "UNVERIFIABLE"],
+        reasonStartsWith: "HTTP_503|",
+        quote: "iff-blamed",
+      },
+    ],
+    state: 2,
+    verdict: null,
+  },
+];
+
+check("service count", serviceCount, EXPECTED_SERVICES.length);
+
+for (const expected of EXPECTED_SERVICES) {
+  const label = `service ${expected.id} (${expected.name})`;
+  const published = JSON.parse(await readContract("get_service", [expected.id]));
+  const records = ledger.filter((record) => Number(record.service_id) === expected.id);
+
+  check(`${label} name`, published.name, expected.name);
+  check(`${label} status_url`, published.status_url, expected.feed);
+  check(`${label} record count`, records.length, expected.records.length);
+
+  for (const [index, want] of expected.records.entries()) {
+    const record = records[index];
+    if (!record) {
+      failures.push(`${label} record ${index + 1} is missing`);
+      console.log(` FAIL  ${label} record ${index + 1}: missing`);
+      continue;
+    }
+    const at = `${label} record ${index + 1}`;
+    check(`${at} status`, record.status, want.status);
+    const attributions = Array.isArray(want.attribution) ? want.attribution : [want.attribution];
+    const attributionOk = attributions.includes(record.attribution);
+    console.log(
+      `${attributionOk ? "  ok  " : " FAIL "} ${at} attribution: ${record.attribution}${attributionOk ? "" : ` (expected one of ${attributions.join(", ")})`}`,
+    );
+    if (!attributionOk) failures.push(`${at} attribution`);
+    if (want.reasonStartsWith && !String(record.reason).startsWith(want.reasonStartsWith)) {
+      failures.push(`${at} reason ${record.reason}`);
+      console.log(` FAIL  ${at} reason: ${record.reason} (expected it to start with ${want.reasonStartsWith})`);
+    } else {
+      console.log(`  ok   ${at} reason: ${record.reason}`);
+    }
+    // The receipt rule: a blamed record always carries the provider's words,
+    // and an unattributed record never carries a quote at all.
+    const blamed = record.attribution !== "UNVERIFIABLE" && record.attribution !== "NONE";
+    const quotePresent = String(record.quote ?? "").trim() !== "";
+    let quoteOk;
+    if (want.quote === "present") quoteOk = quotePresent;
+    else if (want.quote === "none") quoteOk = !quotePresent;
+    else quoteOk = quotePresent === blamed;
+    console.log(
+      `${quoteOk ? "  ok  " : " FAIL "} ${at} quote: ${quotePresent ? "present" : "empty"}`,
+    );
+    if (!quoteOk) failures.push(`${at} quote`);
+  }
+
+  check(`${label} state`, Number(published.state), expected.state);
+  if (expected.credit !== undefined) {
+    check(`${label} credit_bps`, published.credit_bps, expected.credit);
+  }
+  if (expected.verdict !== null && expected.verdict !== undefined) {
+    check(`${label} verdict`, published.verdict, expected.verdict);
+  }
+}
+
+// The evidence file has to be about the contract that is deployed.
+if (evidence) {
+  check("evidence contract", evidence.contract, address);
+  check("evidence deploy tx", evidence.deployTx, deployment.deployTx);
+}
+
 console.log("\n" + "-".repeat(60));
 if (failures.length > 0) {
   console.error(`FAILED: ${failures.length} mismatch(es)`);

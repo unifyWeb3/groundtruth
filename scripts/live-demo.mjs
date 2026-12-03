@@ -5,7 +5,7 @@
 //
 // Nothing here is mocked: the validators fetch the real public endpoints below
 // and the model really adjudicates the failures. The services are chosen so
-// that each contract path is exercised for real, and each failing endpoint is
+// that every contract path is exercised for real, and each failing endpoint is
 // paired with a feed published by the provider that actually operates it:
 //
 //   1. JSONPlaceholder  -> a healthy JSON API (exercises the JSON content assertion)
@@ -13,20 +13,28 @@
 //   3. the GitHub API for a repository that does not exist, registered with
 //      expected_status 404 (exercises the expected-status assertion: the
 //      dependency answers exactly as promised, so it is UP)
-//   4. httpbin /status/503 with no incident feed (exercises the provider-fault
-//      path and the warning -> breach state machine)
-//   5. httpbin /status/503 with Postman's machine-readable status feed (the
-//      provider publishes that nothing is wrong, so the failure is a provider
-//      fault and the binding quote is the provider's own status line)
-//   6. httpbin /status/503 with Postman's rendered status page: no
+//   4. httpbin /status/503 with Postman's machine-readable status feed, twice:
+//      the provider publishes that nothing is wrong, so the failure is the
+//      provider's fault, the binding quote is the provider's own status line,
+//      and the second confirmed failure breaches the SLA and publishes a
+//      service credit
+//   5. httpbin /status/503 with no incident feed at all: there is no evidence,
+//      so nobody is blamed and the failure counts against coverage
+//   6. httpbin /status/503 with a feed that answers with an error: a broken
+//      feed is not evidence either, so nobody is blamed
+//   7. httpbin /status/503 with Postman's rendered status page: no
 //      machine-readable status, so the model reads the page and its quote is
 //      what binds the verdict to the page
-//   7. httpbin /status/503 with Postman's incident history feed, which says
+//   8. httpbin /status/503 with Postman's incident history feed, which says
 //      nothing about the present: there is no citable conclusion, so the
 //      failure is recorded without blame
-//   8. an .invalid host (exercises the UNVERIFIABLE path: the fetch cannot resolve)
-//   9. two checks for one service inside the rate-limit window, sent by two
-//      accounts at the same time: the second one has to be refused
+//   9. an .invalid host (exercises the UNVERIFIABLE path: the fetch cannot resolve)
+//  10. httpbin /status/503 with a feed that answers differently on every
+//      request: the validators cannot corroborate a quote that was copied out
+//      of a page that has already changed, so the failure is recorded without
+//      blame
+//  11. three checks for one service inside the rate-limit window, sent by three
+//      accounts at the same time: only the first one may be accepted
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -111,7 +119,7 @@ function policy(overrides = {}) {
     credit_bps_per_point: 1000,
     max_credit_bps: 3000,
     monthly_fee_wei: 1000000,
-    min_checks: 2,
+    min_checks: 1,
     min_coverage_bps: 8000,
     confirm_failures: 2,
     min_interval_seconds: 30,
@@ -134,130 +142,116 @@ async function readCheck(index) {
 // --------------------------------------------------------------------------- //
 console.log("[1] register services");
 
-await write(
-  "register_service",
-  [
-    "JSONPlaceholder Todo API",
-    "https://jsonplaceholder.typicode.com/todos/1",
-    "",
-    policy({ json_path: "userId", json_equals: "1" }),
-  ],
-  "register: JSONPlaceholder Todo API (healthy, JSON content assertion)",
-);
+// The registry, in the order the services are registered. The order matters:
+// the service id is part of the evidence, and the checkers read these names.
+//
+// The failing endpoint is Postman Echo, which is Postman's own public service
+// and answers 503 on request. The feed that is paired with it is Postman's own
+// status page. The pairing matters: a status feed that belongs to a different
+// provider is not evidence about this endpoint, and a model that notices that
+// is right to withhold its agreement.
+const SERVICES = [
+  {
+    name: "JSONPlaceholder Todo API",
+    url: "https://jsonplaceholder.typicode.com/todos/1",
+    feed: "",
+    policy: policy({ json_path: "userId", json_equals: "1", min_checks: 2 }),
+    label: "register: JSONPlaceholder Todo API (healthy, JSON content assertion)",
+  },
+  {
+    name: "Example Domain page",
+    url: "https://example.com",
+    feed: "",
+    policy: policy({ marker: "Example Domain" }),
+    label: "register: Example Domain page (healthy, marker content assertion)",
+  },
+  {
+    name: "GitHub API (missing repo, expected 404)",
+    url: "https://api.github.com/repos/genlayerlabs/groundtruth-demo-missing-repo-9f3a2c",
+    feed: "",
+    policy: policy({ expected_status: 404 }),
+    label: "register: GitHub API missing repo (answers as promised, expected status 404)",
+  },
+  {
+    name: "Postman Echo (status API)",
+    url: "https://postman-echo.com/status/503",
+    feed: "https://status.postman.com/api/v2/summary.json",
+    policy: policy({ min_checks: 2, confirm_failures: 2 }),
+    label: "register: Postman Echo 503 (failing, machine-readable status feed)",
+  },
+  {
+    name: "Postman Echo (no incident feed)",
+    url: "https://postman-echo.com/status/503",
+    feed: "",
+    policy: policy(),
+    label: "register: Postman Echo 503 (failing, no incident feed)",
+  },
+  {
+    name: "Postman Echo (broken incident feed)",
+    url: "https://postman-echo.com/status/503",
+    feed: "https://postman-echo.com/status/503",
+    policy: policy(),
+    label: "register: Postman Echo 503 (failing, the incident feed answers with an error)",
+  },
+  {
+    name: "Postman Echo (status page)",
+    url: "https://postman-echo.com/status/503",
+    feed: "https://status.postman.com/",
+    policy: policy(),
+    label: "register: Postman Echo 503 (failing, status page only a reader can judge)",
+  },
+  {
+    name: "Postman Echo (incident history)",
+    url: "https://postman-echo.com/status/503",
+    feed: "https://status.postman.com/history.rss",
+    policy: policy(),
+    label: "register: Postman Echo 503 (failing, incident history that says nothing about now)",
+  },
+  {
+    name: "Unresolvable host",
+    url: "https://groundtruth-demo.invalid/health",
+    feed: "",
+    policy: policy(),
+    label: "register: Unresolvable host (unverifiable)",
+  },
+  {
+    name: "Postman Echo (feed that changes per request)",
+    url: "https://postman-echo.com/status/503",
+    feed: "https://httpbin.org/uuid",
+    policy: policy(),
+    label: "register: Postman Echo 503 (failing, a feed that is different on every request)",
+  },
+];
 
-await write(
-  "register_service",
-  [
-    "Example Domain page",
-    "https://example.com",
-    "",
-    policy({ marker: "Example Domain", min_checks: 1 }),
-  ],
-  "register: Example Domain page (healthy, marker content assertion)",
-);
-
-await write(
-  "register_service",
-  [
-    "GitHub API (missing repo, expected 404)",
-    "https://api.github.com/repos/genlayerlabs/groundtruth-demo-missing-repo-9f3a2c",
-    "",
-    policy({ expected_status: 404, min_checks: 1 }),
-  ],
-  "register: GitHub API missing repo (answers as promised, expected status 404)",
-);
-
-await write(
-  "register_service",
-  [
-    "HTTPBin 503 probe (no incident feed)",
-    "https://httpbin.org/status/503",
-    "",
-    policy({ min_checks: 2, confirm_failures: 2 }),
-  ],
-  "register: HTTPBin 503 probe (failing, no incident feed)",
-);
-
-await write(
-  "register_service",
-  [
-    "HTTPBin 503 probe (Postman status API)",
-    "https://httpbin.org/status/503",
-    "https://status.postman.com/api/v2/summary.json",
-    policy({ min_checks: 1 }),
-  ],
-  "register: HTTPBin 503 probe (failing, machine-readable status feed)",
-);
-
-await write(
-  "register_service",
-  [
-    "HTTPBin 503 probe (Postman status page)",
-    "https://httpbin.org/status/503",
-    "https://status.postman.com/",
-    policy({ min_checks: 1 }),
-  ],
-  "register: HTTPBin 503 probe (failing, status page only a reader can judge)",
-);
-
-await write(
-  "register_service",
-  [
-    "HTTPBin 503 probe (Postman incident history)",
-    "https://httpbin.org/status/503",
-    "https://status.postman.com/history.rss",
-    policy({ min_checks: 1 }),
-  ],
-  "register: HTTPBin 503 probe (failing, incident history that says nothing about now)",
-);
-
-await write(
-  "register_service",
-  [
-    "Unresolvable host",
-    "https://groundtruth-demo.invalid/health",
-    "",
-    policy({ min_checks: 1 }),
-  ],
-  "register: Unresolvable host (unverifiable)",
-);
+for (const service of SERVICES) {
+  await write("register_service", [service.name, service.url, service.feed, service.policy], service.label);
+}
 
 // --------------------------------------------------------------------------- //
 // 2. Measurements
 // --------------------------------------------------------------------------- //
 console.log("\n[2] run checks (real endpoints, real validators)");
 
-await write("run_check", [1n], "check #1: JSONPlaceholder (expect UP)");
+const check = async (serviceId, label) => write("run_check", [BigInt(serviceId)], label);
+
+await check(1, "check #1: JSONPlaceholder (expect UP)");
 await sleep(32000);
-await write("run_check", [1n], "check #2: JSONPlaceholder (expect UP)");
+await check(1, "check #2: JSONPlaceholder (expect UP)");
 
-await write("run_check", [2n], "check #3: example.com marker (expect UP)");
+await check(2, "check #3: example.com marker (expect UP)");
 
-await write("run_check", [3n], "check #4: GitHub API missing repo (expect UP, 404 as promised)");
+await check(3, "check #4: GitHub API missing repo (expect UP, 404 as promised)");
 
-await write("run_check", [4n], "check #5: HTTPBin 503 (expect DOWN / provider fault, warning)");
+await check(4, "check #5: HTTPBin 503 with Postman's status API (expect DOWN / provider fault, warning)");
 await sleep(32000);
-await write("run_check", [4n], "check #6: HTTPBin 503 (expect DOWN / provider fault, breach)");
+await check(4, "check #6: HTTPBin 503 with Postman's status API (expect DOWN / provider fault, breach)");
 
-await write(
-  "run_check",
-  [5n],
-  "check #7: HTTPBin 503 with Postman's status API (expect quote-bound verdict)",
-);
-
-await write(
-  "run_check",
-  [6n],
-  "check #8: HTTPBin 503 with Postman's status page (expect the model's quote)",
-);
-
-await write(
-  "run_check",
-  [7n],
-  "check #9: HTTPBin 503 with Postman's incident history (expect no blame)",
-);
-
-await write("run_check", [8n], "check #10: unresolvable host (expect UNVERIFIABLE)");
+await check(5, "check #7: HTTPBin 503 with no incident feed (expect no blame)");
+await check(6, "check #8: HTTPBin 503 with a broken incident feed (expect no blame)");
+await check(7, "check #9: HTTPBin 503 with Postman's status page (expect the model's quote)");
+await check(8, "check #10: HTTPBin 503 with Postman's incident history (expect no blame)");
+await check(9, "check #11: unresolvable host (expect UNVERIFIABLE)");
+await check(10, "check #12: HTTPBin 503 with a feed that changes per request (expect no blame)");
 
 // --------------------------------------------------------------------------- //
 // 3. The rate limit has to refuse the checks in the same window
